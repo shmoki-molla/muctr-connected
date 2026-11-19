@@ -397,6 +397,7 @@ func (a *App) deleteFile(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 func (a *App) reconcileStorage(ctx context.Context) {
+	a.reconcileAchievementDeletions(ctx)
 	rows, err := a.db.Query(ctx, `SELECT id::text,s3_bucket_name,s3_object_key,storage_status FROM portfolio_entries
  WHERE storage_status='legacy' OR (storage_status IN ('pending','deleting') AND updated_at < NOW()-INTERVAL '15 minutes')`)
 	if err != nil {

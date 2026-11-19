@@ -1,0 +1,3 @@
+Place complete prepared article_extraction_500/ or article_extraction_100/ datasets here.
+Dataset contents are local and excluded from Git.
+See processor/experiments/README.md.

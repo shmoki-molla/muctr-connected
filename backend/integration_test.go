@@ -107,7 +107,7 @@ func TestAuthAndPortfolioIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, file := range []string{"init-db.sql", "02-auth.sql", "04-portfolio-upload.sql", "03-dev-auth-seed.sql", "02-auth.sql", "04-portfolio-upload.sql", "03-dev-auth-seed.sql"} {
+	for _, file := range []string{"init-db.sql", "02-auth.sql", "04-portfolio-upload.sql", "05-recommendations.sql", "06-achievement-imports.sql", "07-achievement-workflow.sql", "08-academic-profiles.sql", "09-competition-documents.sql", "10-competition-requirements.sql", "11-achievement-document-deletions.sql", "12-entity-deletions.sql", "03-dev-auth-seed.sql", "02-auth.sql", "04-portfolio-upload.sql", "05-recommendations.sql", "06-achievement-imports.sql", "07-achievement-workflow.sql", "08-academic-profiles.sql", "09-competition-documents.sql", "10-competition-requirements.sql", "11-achievement-document-deletions.sql", "12-entity-deletions.sql", "03-dev-auth-seed.sql"} {
 		data, e := os.ReadFile("../database/" + file)
 		if e != nil {
 			t.Fatal(e)
@@ -206,6 +206,10 @@ func TestAuthAndPortfolioIntegration(t *testing.T) {
 	request(anonymous, "POST", "/api/auth/login", map[string]string{"email": "alice@example.test", "password": "wrong"}, 401)
 	request(admin, "POST", "/api/auth/login", map[string]string{"email": "admin@muctr.local", "password": "Admin123!dev"}, 200)
 	request(seeded, "POST", "/api/auth/login", map[string]string{"email": "i.petrov@university.local", "password": "Student123!dev"}, 200)
+	testAchievementDocumentAPI(t, app, a, b, admin)
+	testAcademicProfileAPI(t, app, a, b, admin, *ua.StudentID, *ub.StudentID)
+	testCompetitionAPI(t, app, a, admin)
+	testCompetitionRulesAPI(t, app, a, admin)
 	request(a, "GET", "/api/students", nil, 403)
 	request(admin, "GET", "/api/students", nil, 200)
 	request(a, "POST", "/api/disciplines", map[string]string{"name": "Химия"}, 403)

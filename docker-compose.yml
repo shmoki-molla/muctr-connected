@@ -34,6 +34,14 @@ services:
       - |
         psql -v ON_ERROR_STOP=1 -f /migrations/02-auth.sql
         psql -v ON_ERROR_STOP=1 -f /migrations/04-portfolio-upload.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/05-recommendations.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/06-achievement-imports.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/07-achievement-workflow.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/08-academic-profiles.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/09-competition-documents.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/10-competition-requirements.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/11-achievement-document-deletions.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/12-entity-deletions.sql
         if [ "$$SEED_DEV_ACCOUNTS" = "true" ]; then
           psql -v ON_ERROR_STOP=1 -f /migrations/03-dev-auth-seed.sql
         fi
@@ -88,6 +96,7 @@ services:
       APP_ORIGINS: ${APP_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUSTED_PROXY_HOST: frontend
+      OCR_LANG: ${OCR_LANG:-rus+eng}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -100,6 +109,31 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  processor:
+    build:
+      context: ./processor
+      target: runtime
+    environment:
+      DATABASE_URL: postgres://portfolio_admin:${POSTGRES_PASSWORD:-local_secret_pass}@postgres:5432/university_portfolio?sslmode=disable
+      S3_ENDPOINT: minio:9000
+      S3_ACCESS_KEY: ${S3_API_USER:-muctr-api}
+      S3_SECRET_KEY: ${S3_API_PASSWORD:-local_api_secret_123}
+      OCR_LANG: ${OCR_LANG:-rus+eng}
+      PROCESSOR_JOB_TIMEOUT: ${PROCESSOR_JOB_TIMEOUT:-300}
+      PROCESSOR_LEASE_SECONDS: ${PROCESSOR_LEASE_SECONDS:-600}
+      PROCESSOR_RETRY_SECONDS: ${PROCESSOR_RETRY_SECONDS:-30}
+      PUBLICATION_MODEL_URL: ${PUBLICATION_MODEL_URL:-http://host.docker.internal:8091}
+      PUBLICATION_MODEL_TOKEN: ${PUBLICATION_MODEL_TOKEN:-}
+      COMPETITION_MODEL_URL: ${COMPETITION_MODEL_URL:-http://host.docker.internal:8092}
+      COMPETITION_MODEL_TOKEN: ${COMPETITION_MODEL_TOKEN:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 330s
 
   frontend:
     build: ./frontend

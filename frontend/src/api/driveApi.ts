@@ -46,14 +46,26 @@ export function uploadFile(data: FormData, onProgress: (percent: number) => void
  });
 }
 export async function downloadFile(file: DriveFile): Promise<void> {
- const response = await fetch(base + '/api/files/' + file.id + '/download', { credentials: 'include' });
+ return downloadBlob('/api/files/' + file.id + '/download', file.name);
+}
+export async function downloadAchievementDocument(id: string, name: string): Promise<void> {
+ return downloadBlob('/api/achievement-documents/' + id + '/download', name);
+}
+export async function downloadAcademicDocument(id: string, name: string): Promise<void> {
+ return downloadBlob('/api/academic-documents/' + id + '/download', name);
+}
+export async function downloadCompetitionDocument(competitionId: string, versionId: string, id: string, name: string): Promise<void> {
+ return downloadBlob('/api/competitions/' + competitionId + '/documents/' + id + '/download?' + new URLSearchParams({ version: versionId }), name);
+}
+async function downloadBlob(path: string, name: string): Promise<void> {
+ const response = await fetch(base + path, { credentials: 'include' });
  if (!response.ok) {
   expired(response.status);
   const data = await response.json().catch(() => ({}));
   throw new ApiError(data.error || 'Не удалось скачать файл', response.status);
  }
  const url = URL.createObjectURL(await response.blob());
- const link = document.createElement('a'); link.href = url; link.download = file.name;
+ const link = document.createElement('a'); link.href = url; link.download = name;
  document.body.appendChild(link); link.click(); link.remove();
  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

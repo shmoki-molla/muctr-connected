@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import Achievements from './Achievements';
+import AcademicProfile from './AcademicProfile';
+import Competitions from './Competitions';
 import { api, ApiError, downloadFile, uploadFile, type User, type Discipline, type WorkType, type Student, type DriveFile, type DriveResponse } from './api/driveApi';
 
 const currentYear = new Date().getFullYear();
@@ -79,7 +82,7 @@ function Upload({ subjects, types, onClose, onDone }: { subjects: Discipline[]; 
   </form>
  </Modal>;
 }
-type View = 'files' | 'subjects' | 'students';
+type View = 'files' | 'subjects' | 'students' | 'achievements' | 'academic' | 'competitions';
 function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
  const admin = user.role === 'admin';
  const [view, setView] = useState<View>('files');
@@ -129,15 +132,21 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   <aside className="sidebar"><Logo /><div className="sidebar-label">{admin ? 'АДМИНИСТРАТОР' : 'ЛИЧНОЕ ПРОСТРАНСТВО'}</div>
    {!admin && <button className="primary" onClick={() => setUpload(true)} disabled={!catalogReady}>＋ Загрузить работу</button>}
    <nav aria-label="Разделы"><button className={view === 'files' ? 'active' : ''} onClick={() => setView('files')}>▤ <span>{admin ? 'Все работы' : 'Мои работы'}</span><b>{drive.stats.count}</b></button>
+    <button className={view === 'achievements' ? 'active' : ''} onClick={() => setView('achievements')}>☆ <span>Достижения</span></button>
+    <button className={view === 'academic' ? 'active' : ''} onClick={() => setView('academic')}>▣ <span>Учебный профиль</span></button>
+    <button className={view === 'competitions' ? 'active' : ''} onClick={() => setView('competitions')}>◇ <span>Конкурсы</span></button>
     {admin && <><button className={view === 'subjects' ? 'active' : ''} onClick={() => setView('subjects')}>▦ <span>Предметы</span></button><button className={view === 'students' ? 'active' : ''} onClick={() => setView('students')}>♙ <span>Студенты</span></button></>}
    </nav>
    <div className="sidebar-note"><span className="status-dot" />{admin ? 'Обзор портфолио всех студентов' : 'Ваши учебные материалы в одном месте'}<p>{admin ? 'Управляйте предметами и просматривайте загруженные работы.' : 'Работы видны вам и администратору проекта.'}</p></div>
   </aside>
   <div className="workspace"><header className="topbar"><span className="topbar-title">{admin ? 'Панель администратора' : 'Моё портфолио'}</span><div className="profile"><span className="avatar">{initials}</span><span><strong>{user.fullName}</strong><small>{user.email}</small></span><span className="role-badge">{admin ? 'Админ' : 'Студент'}</span></div><button className="secondary logout" onClick={logout} disabled={busy}>Выйти</button></header>
   <main className="content">
-   <div className="page-heading"><div><span className="eyebrow">{admin ? 'УПРАВЛЕНИЕ' : 'ПОРТФОЛИО'}</span><h1>{view === 'subjects' ? 'Учебные предметы' : view === 'students' ? 'Студенты' : admin ? 'Все загруженные работы' : 'Мои работы'}</h1><p className="muted">{view === 'files' ? 'Находите материалы по предмету, типу работы и семестру.' : view === 'subjects' ? 'Предметы из этого списка доступны студентам при загрузке.' : 'Откройте портфолио любого студента.'}</p></div>
-    <div className="heading-actions"><button className="secondary" onClick={refresh} disabled={loading}>Обновить</button>{!admin && <button className="primary" onClick={() => setUpload(true)} disabled={!catalogReady}>＋ Загрузить работу</button>}</div>
+   <div className="page-heading"><div><span className="eyebrow">{admin ? 'УПРАВЛЕНИЕ' : 'ПОРТФОЛИО'}</span><h1>{view === 'competitions' ? 'Конкурсы' : view === 'academic' ? 'Учебный профиль' : view === 'achievements' ? 'Достижения' : view === 'subjects' ? 'Учебные предметы' : view === 'students' ? 'Студенты' : admin ? 'Все загруженные работы' : 'Мои работы'}</h1><p className="muted">{view === 'competitions' ? 'Положения, приложения и редакции условий.' : view === 'academic' ? 'Учебные сведения, периоды и проверка полноты портфолио.' : view === 'achievements' ? 'Подтверждающие документы и распознанные сведения.' : view === 'files' ? 'Находите материалы по предмету, типу работы и семестру.' : view === 'subjects' ? 'Предметы из этого списка доступны студентам при загрузке.' : 'Откройте портфолио любого студента.'}</p></div>
+    {view !== 'achievements' && view !== 'academic' && view !== 'competitions' && <div className="heading-actions"><button className="secondary" onClick={refresh} disabled={loading}>Обновить</button>{!admin && <button className="primary" onClick={() => setUpload(true)} disabled={!catalogReady}>＋ Загрузить работу</button>}</div>}
    </div>
+   {view === 'achievements' && <Achievements admin={admin} />}
+   {view === 'academic' && <AcademicProfile admin={admin} studentId={user.studentId} students={students} />}
+   {view === 'competitions' && <Competitions admin={admin} />}
    {error && <Alert>{error}</Alert>}
    {notice && <div className="notice" role="status">{notice}<button aria-label="Скрыть сообщение" onClick={() => setNotice('')}>×</button></div>}
    {view === 'files' && <>

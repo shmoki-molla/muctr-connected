@@ -1,0 +1,5 @@
+Place competition weights here (not included in Git):
+Qwen3.5-2B-Q4_K_M.gguf
+LFM3-1.7B-Q4_K_M.gguf
+Publication checkpoint goes to processor/experiments/.venv/article-int8-v2/ with all configuration/tokenizer files.
+See README.md and processor/README.md.

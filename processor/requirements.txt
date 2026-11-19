@@ -1,0 +1,6 @@
+minio==7.2.16
+psycopg[binary]==3.2.9
+pypdfium2==4.30.0
+python-docx==1.2.0
+Pillow==11.3.0
+pytesseract==0.3.13

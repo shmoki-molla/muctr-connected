@@ -106,6 +106,33 @@ func (a *App) routes() http.Handler {
 	mux.Handle("DELETE /api/disciplines/{id}", a.requireUser("admin", http.HandlerFunc(a.deleteDiscipline)))
 	mux.Handle("GET /api/students", a.requireUser("admin", http.HandlerFunc(a.students)))
 	mux.Handle("POST /api/files", a.requireUser("student", http.HandlerFunc(a.upload)))
+	mux.Handle("POST /api/achievement-documents", a.requireUser("student", http.HandlerFunc(a.uploadAchievementDocument)))
+	mux.Handle("POST /api/achievement-documents/{id}/reparse", a.requireUser("", http.HandlerFunc(a.reparseAchievementDocument)))
+	mux.Handle("DELETE /api/achievement-documents/{id}", a.requireUser("", http.HandlerFunc(a.deleteAchievementDocument)))
+	mux.Handle("GET /api/achievement-documents", a.requireUser("", http.HandlerFunc(a.achievementDocuments)))
+	mux.Handle("GET /api/achievement-documents/{id}/download", a.requireUser("", http.HandlerFunc(a.downloadAchievementDocument)))
+	mux.Handle("GET /api/achievement-documents/{id}/card", a.requireUser("", http.HandlerFunc(a.achievementCard)))
+	mux.Handle("POST /api/achievement-documents/{id}/card", a.requireUser("student", http.HandlerFunc(a.saveAchievementCard)))
+	mux.Handle("POST /api/achievement-documents/{id}/actions", a.requireUser("", http.HandlerFunc(a.actOnAchievement)))
+	mux.Handle("GET /api/academic-profiles", a.requireUser("", http.HandlerFunc(a.academicProfiles)))
+	mux.Handle("POST /api/academic-profiles", a.requireUser("", http.HandlerFunc(a.saveAcademicProfile)))
+	mux.Handle("POST /api/academic-profiles/{id}/actions", a.requireUser("", http.HandlerFunc(a.actOnAcademicProfile)))
+	mux.Handle("GET /api/academic-documents", a.requireUser("", http.HandlerFunc(a.academicDocuments)))
+	mux.Handle("POST /api/academic-documents", a.requireUser("student", http.HandlerFunc(a.uploadAcademicDocument)))
+	mux.Handle("GET /api/academic-documents/{id}/download", a.requireUser("", http.HandlerFunc(a.downloadAcademicDocument)))
+	mux.Handle("GET /api/competitions", a.requireUser("", http.HandlerFunc(a.competitions)))
+	mux.Handle("DELETE /api/competitions/{id}", a.requireUser("admin", http.HandlerFunc(a.deleteCompetition)))
+	mux.Handle("POST /api/competitions", a.requireUser("admin", http.HandlerFunc(a.uploadCompetition)))
+	mux.Handle("GET /api/competitions/{id}", a.requireUser("", http.HandlerFunc(a.competitionDetail)))
+	mux.Handle("POST /api/competitions/{id}/documents", a.requireUser("admin", http.HandlerFunc(a.uploadCompetition)))
+	mux.Handle("POST /api/competitions/{id}/versions", a.requireUser("admin", http.HandlerFunc(a.saveCompetitionVersion)))
+	mux.Handle("GET /api/competitions/{id}/requirements", a.requireUser("admin", http.HandlerFunc(a.competitionRequirements)))
+	mux.Handle("POST /api/competitions/{id}/extract", a.requireUser("admin", http.HandlerFunc(a.retryCompetitionExtraction)))
+	mux.Handle("POST /api/competitions/{id}/review", a.requireUser("admin", http.HandlerFunc(a.reviewCompetitionRules)))
+	mux.Handle("POST /api/competitions/{id}/publication", a.requireUser("admin", http.HandlerFunc(a.publishCompetitionRules)))
+	mux.Handle("POST /api/competitions/{id}/actions", a.requireUser("admin", http.HandlerFunc(a.actOnCompetition)))
+	mux.Handle("GET /api/competitions/{id}/documents/{documentId}/text", a.requireUser("", http.HandlerFunc(a.competitionSource)))
+	mux.Handle("GET /api/competitions/{id}/documents/{documentId}/download", a.requireUser("", http.HandlerFunc(a.competitionSource)))
 	mux.Handle("GET /api/files/{id}/download", a.requireUser("", http.HandlerFunc(a.download)))
 	mux.Handle("DELETE /api/files/{id}", a.requireUser("", http.HandlerFunc(a.deleteFile)))
 	return a.security(mux)
@@ -171,11 +198,14 @@ func serverError(w http.ResponseWriter, err error) {
 	fail(w, 503, "Не удалось выполнить запрос. Попробуйте ещё раз.")
 }
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeJSONLimit(w, r, dst, 16<<10)
+}
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		fail(w, 415, "Ожидается JSON")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {

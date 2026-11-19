@@ -1,16 +1,19 @@
-# Интерфейс РХТУ Диска
+# Интерфейс
 
-React + TypeScript + Vite. Регистрация, вход, кабинет студента, загрузка файлов, поиск и фильтры, скачивание/удаление, панель администратора.
+React, TypeScript и Vite. Кабинеты студента и администратора, учебные работы, достижения, проверка документов, учебный профиль, конкурсы и редактор требований И/ИЛИ.
+
+## Разработка
+
+Node.js 22.12+; API должен работать на localhost:8080:
 
 ```powershell
+cd frontend
 npm ci
 npm run dev
 ```
 
-Node.js 22.12+. API должен работать на localhost:8080; Vite проксирует `/api`.
-Сборка: `npm run build`. Полный стек: `docker compose up -d --build` из корня.
+Vite проксирует /api на localhost:8080. Если порт 5173 занят контейнером frontend, остановите его перед запуском Vite. Cookie отправляется с запросами; токены в localStorage не хранятся.
 
-Основной интерфейс: `src/App.tsx`, стили: `src/styles.css`, API и типы: `src/api/driveApi.ts`.
-Cookie отправляется с запросами автоматически. Токены в localStorage не хранятся. При ошибках API показывается ошибка, демонстрационные данные не используются.
+Проверка и сборка: `npm run build`. Контейнерная сборка, тестовые аккаунты и ограничения функций — в [корневом README](../README.md).
 
-Контракт: [AUTH_TASKS.md](../AUTH_TASKS.md). Аккаунты и запуск: [README.md](../README.md).
+Основные компоненты: App.tsx, Achievements.tsx, AchievementCard.tsx, AcademicProfile.tsx, Competitions.tsx и CompetitionRules.tsx. API и типы: src/api/driveApi.ts; стили: src/styles.css.

@@ -1,0 +1,4 @@
+# Optional experiment only; the existing CUDA PyTorch installation is reused.
+# Install with --no-deps to avoid replacing PyTorch or the training environment.
+--index-url https://download.pytorch.org/whl/cpu
+torchao==0.17.0+cpu
