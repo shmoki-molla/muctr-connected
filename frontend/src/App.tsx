@@ -13,38 +13,110 @@ function Logo() { return <div className="brand"><span className="brand-mark">Р�
 function Spinner({ children = 'Загрузка…' }: { children?: ReactNode }) { return <div className="loading" role="status"><span className="spinner" />{children}</div>; }
 function Alert({ children }: { children: ReactNode }) { return <div className="alert-error" role="alert">{children}</div>; }
 
+type AuthField = 'lastName' | 'firstName' | 'middleName' | 'enrollmentYear' | 'email' | 'password' | 'confirmPassword';
+type AuthIssue = { message: string; fields: AuthField[] };
+
 function Auth({ onUser }: { onUser: (user: User) => void }) {
  const [register, setRegister] = useState(false);
  const [busy, setBusy] = useState(false);
- const [error, setError] = useState('');
+ const [issue, setIssue] = useState<AuthIssue | null>(null);
  const [showPassword, setShowPassword] = useState(false);
+
+ function inputProps(name: AuthField) {
+  const invalid = issue?.fields.includes(name) || undefined;
+  return { name, readOnly: busy, 'aria-invalid': invalid, 'aria-describedby': invalid ? 'auth-error' : undefined };
+ }
+
+ function changeMode(next: boolean) {
+  setRegister(next);
+  setIssue(null);
+  setShowPassword(false);
+ }
+
  async function submit(event: FormEvent<HTMLFormElement>) {
-  event.preventDefault(); setError(''); setBusy(true);
-  const form = new FormData(event.currentTarget);
-  const data: Record<string, string | number> = { email: String(form.get('email')).trim(), password: String(form.get('password')) };
-  if (register) {
-   if (form.get('password') !== form.get('confirmPassword')) { setError('Пароли не совпадают'); setBusy(false); return; }
-   if (new TextEncoder().encode(String(form.get('password'))).length > 72) { setError('Пароль должен занимать не более 72 байт'); setBusy(false); return; }
-   Object.assign(data, { firstName: form.get('firstName'), lastName: form.get('lastName'), middleName: form.get('middleName') || '', enrollmentYear: Number(form.get('enrollmentYear')) });
+  event.preventDefault();
+  if (busy) return;
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const input = (name: AuthField) => formElement.elements.namedItem(name) as HTMLInputElement;
+  function showIssue(message: string, ...fields: AuthField[]) {
+   setIssue({ message, fields });
+   if (fields.length) input(fields[0]).focus();
   }
-  try { onUser(await api<User>('/api/auth/' + (register ? 'register' : 'login'), { method: 'POST', body: JSON.stringify(data) })); }
-  catch (err) { setError(message(err)); } finally { setBusy(false); }
+
+  const email = String(form.get('email')).trim();
+  const password = String(form.get('password'));
+  const data: Record<string, string | number> = { email, password };
+  if (register) {
+   const lastName = String(form.get('lastName')).trim();
+   const firstName = String(form.get('firstName')).trim();
+   const middleName = String(form.get('middleName')).trim();
+   const enrollmentYear = Number(form.get('enrollmentYear'));
+   if (!lastName) return showIssue('Введите фамилию.', 'lastName');
+   if (!firstName) return showIssue('Введите имя.', 'firstName');
+   if (!Number.isInteger(enrollmentYear) || enrollmentYear < 2000 || enrollmentYear > currentYear + 1) {
+    return showIssue('Проверьте год поступления.', 'enrollmentYear');
+   }
+   Object.assign(data, { firstName, lastName, middleName, enrollmentYear });
+  }
+  if (!email) return showIssue('Введите email.', 'email');
+  if (input('email').validity.typeMismatch || new TextEncoder().encode(email).length > 255) {
+   return showIssue('Проверьте адрес email.', 'email');
+  }
+  if (!password) return showIssue('Введите пароль.', 'password');
+  if (register) {
+   if (Array.from(password).length < 10) return showIssue('Пароль должен содержать минимум 10 символов.', 'password');
+   if (new TextEncoder().encode(password).length > 72) return showIssue('Пароль слишком длинный. Сократите его.', 'password');
+   const confirmation = form.get('confirmPassword');
+   if (!confirmation) return showIssue('Повторите пароль.', 'confirmPassword');
+   if (password !== confirmation) return showIssue('Пароли не совпадают.', 'confirmPassword');
+  }
+
+  setIssue(null);
+  setBusy(true);
+  try {
+   onUser(await api<User>('/api/auth/' + (register ? 'register' : 'login'), { method: 'POST', body: JSON.stringify(data) }));
+  } catch (err) {
+   if (err instanceof ApiError) {
+    if (!register && err.status === 401) return showIssue('Неверный email или пароль.', 'email', 'password');
+    if (register && err.status === 409) return showIssue('Этот email уже зарегистрирован.', 'email');
+    if (register && err.status === 400) {
+     if (err.message.startsWith('Проверьте год')) return showIssue('Проверьте год поступления.', 'enrollmentYear');
+     if (err.message.startsWith('Пароль:')) return showIssue('Проверьте пароль.', 'password');
+     if (err.message.startsWith('Укажите имя')) return showIssue('Проверьте адрес email.', 'email');
+    }
+    if (err.status === 429) return showIssue('Слишком много попыток. Попробуйте через 15 минут.');
+    return showIssue(register ? 'Не удалось создать аккаунт. Попробуйте ещё раз.' : 'Не удалось войти. Попробуйте ещё раз.');
+   }
+   showIssue('Не удалось связаться с сервером. Попробуйте ещё раз.');
+  } finally {
+   setBusy(false);
+  }
  }
  return <div className="auth-layout">
-  <aside className="auth-story"><Logo /><div><span className="eyebrow">ВАШ УЧЕБНЫЙ АРХИВ</span><h1>Все работы.<br />Одно портфолио.</h1><p>Сохраняйте лабораторные, конспекты и проекты. Возвращайтесь к своим материалам в любой момент.</p><div className="story-tags"><span>По предметам</span><span>По семестрам</span><span>Только ваши файлы</span></div></div><small>РХТУ · Цифровое пространство студента</small></aside>
-  <main className="auth-main"><div className="auth-card"><div className="auth-mobile-brand"><Logo /></div><span className="eyebrow">ДОБРО ПОЖАЛОВАТЬ</span>
-   <h2>{register ? 'Создать аккаунт' : 'Войти в портфолио'}</h2><p className="muted">{register ? 'Зарегистрируйтесь, чтобы сохранить первую работу.' : 'Введите email и пароль вашего аккаунта.'}</p>
-   <div className="auth-tabs"><button type="button" className={!register ? 'selected' : ''} disabled={busy} onClick={() => { setRegister(false); setError(''); }}>Вход</button><button type="button" className={register ? 'selected' : ''} disabled={busy} onClick={() => { setRegister(true); setError(''); }}>Регистрация</button></div>
-   <form onSubmit={submit} key={String(register)}>
-    {register && <><div className="form-row"><label>Фамилия<input name="lastName" autoComplete="family-name" maxLength={100} required /></label><label>Имя<input name="firstName" autoComplete="given-name" maxLength={100} required /></label></div>
-     <div className="form-row"><label>Отчество <small>необязательно</small><input name="middleName" autoComplete="additional-name" maxLength={100} /></label><label>Год поступления<input name="enrollmentYear" type="number" min={2000} max={currentYear + 1} defaultValue={currentYear} required /></label></div></>}
-    <label>Email<input name="email" type="email" autoComplete="email" maxLength={255} placeholder="student@example.ru" required /></label>
-    <label>Пароль<div className="password-field"><input name="password" type={showPassword ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 10 : undefined} required /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}>{showPassword ? 'Скрыть' : 'Показать'}</button></div></label>
-    {register && <><small className="field-hint">От 10 символов. Для кириллицы лимит в 72 байта достигается быстрее.</small><label>Повторите пароль<input name="confirmPassword" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required /></label></>}
-    {error && <Alert>{error}</Alert>}
+  <aside className="auth-story">
+   <Logo />
+   <div className="auth-welcome">
+    <h1>Добро пожаловать</h1>
+    <p>на цифровое портфолио студента РХТУ им. Д.И. Менделеева!</p>
+   </div>
+  </aside>
+  <main className="auth-main"><div className="auth-card">
+   <h2>{register ? 'Создать аккаунт' : 'Войти в портфолио'}</h2><p className="muted">{register ? 'Зарегистрируйтесь, чтобы войти в аккаунт' : 'Введите email и пароль вашего аккаунта.'}</p>
+   <div className="auth-tabs"><button type="button" className={!register ? 'selected' : ''} disabled={busy} onClick={() => changeMode(false)}>Вход</button><button type="button" className={register ? 'selected' : ''} disabled={busy} onClick={() => changeMode(true)}>Регистрация</button></div>
+   <form noValidate onSubmit={submit} key={String(register)} onInput={event => {
+    if (!issue || !(event.target instanceof HTMLInputElement)) return;
+    const name = event.target.name;
+    if (!issue.fields.length || issue.fields.some(field => field === name || (field === 'confirmPassword' && name === 'password'))) setIssue(null);
+   }}>
+    {register && <><div className="form-row"><label>Фамилия<input {...inputProps('lastName')} autoComplete="family-name" maxLength={100} required /></label><label>Имя<input {...inputProps('firstName')} autoComplete="given-name" maxLength={100} required /></label></div>
+     <div className="form-row"><label>Отчество <small>необязательно</small><input {...inputProps('middleName')} autoComplete="additional-name" maxLength={100} /></label><label>Год поступления<input {...inputProps('enrollmentYear')} type="number" min={2000} max={currentYear + 1} defaultValue={currentYear} required /></label></div></>}
+    <label>Email<input {...inputProps('email')} type="email" autoComplete="email" maxLength={255} placeholder="student@example.ru" required /></label>
+    <label>Пароль<div className="password-field"><input {...inputProps('password')} type={showPassword ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 10 : undefined} required /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}>{showPassword ? 'Скрыть' : 'Показать'}</button></div></label>
+    {register && <><small className="field-hint">От 10 символов.</small><label>Повторите пароль<input {...inputProps('confirmPassword')} type={showPassword ? 'text' : 'password'} autoComplete="new-password" required /></label></>}
     <button className="primary full" disabled={busy}>{busy ? 'Подождите…' : register ? 'Зарегистрироваться' : 'Войти'}</button>
+    {issue && <p className="auth-error" id="auth-error" role="alert">{issue.message}</p>}
    </form>
-   <p className="auth-footnote">Для администратора используется та же форма входа.</p>
   </div></main>
  </div>;
 }
@@ -129,7 +201,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
  }
  const initials = user.fullName.split(' ').slice(0, 2).map(s => s[0]).join('');
  return <div className="app-shell">
-  <aside className="sidebar"><Logo /><div className="sidebar-label">{admin ? 'АДМИНИСТРАТОР' : 'ЛИЧНОЕ ПРОСТРАНСТВО'}</div>
+  <aside className="sidebar"><Logo /><div className="sidebar-label">{admin ? 'АДМИНИСТРАТОР' : 'МЕНЮ'}</div>
    {!admin && <button className="primary" onClick={() => setUpload(true)} disabled={!catalogReady}>＋ Загрузить работу</button>}
    <nav aria-label="Разделы"><button className={view === 'files' ? 'active' : ''} onClick={() => setView('files')}>▤ <span>{admin ? 'Все работы' : 'Мои работы'}</span><b>{drive.stats.count}</b></button>
     <button className={view === 'achievements' ? 'active' : ''} onClick={() => setView('achievements')}>☆ <span>Достижения</span></button>
@@ -137,7 +209,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     <button className={view === 'competitions' ? 'active' : ''} onClick={() => setView('competitions')}>◇ <span>Конкурсы</span></button>
     {admin && <><button className={view === 'subjects' ? 'active' : ''} onClick={() => setView('subjects')}>▦ <span>Предметы</span></button><button className={view === 'students' ? 'active' : ''} onClick={() => setView('students')}>♙ <span>Студенты</span></button></>}
    </nav>
-   <div className="sidebar-note"><span className="status-dot" />{admin ? 'Обзор портфолио всех студентов' : 'Ваши учебные материалы в одном месте'}<p>{admin ? 'Управляйте предметами и просматривайте загруженные работы.' : 'Работы видны вам и администратору проекта.'}</p></div>
   </aside>
   <div className="workspace"><header className="topbar"><span className="topbar-title">{admin ? 'Панель администратора' : 'Моё портфолио'}</span><div className="profile"><span className="avatar">{initials}</span><span><strong>{user.fullName}</strong><small>{user.email}</small></span><span className="role-badge">{admin ? 'Админ' : 'Студент'}</span></div><button className="secondary logout" onClick={logout} disabled={busy}>Выйти</button></header>
   <main className="content">

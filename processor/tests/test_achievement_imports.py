@@ -1,3 +1,4 @@
+import subprocess
 from io import BytesIO
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def test_text_to_draft_pipeline_is_atomic_and_retry_does_not_duplicate(setup, ll
     assert publication["doi"] == "10.1234/abc.2026.7"
     assert publication["quartile"] is None
     assert conn.execute("SELECT count(*) n FROM achievement_evidence WHERE achievement_version_id=%s", (version_id,)).fetchone()["n"] == 1
-    conn.execute("UPDATE processing_jobs SET status='queued',finished_at=NULL WHERE document_id=%s AND kind='extract_achievement'", (doc_id,))
+    conn.execute("UPDATE processing_jobs SET status='queued',attempts=0,finished_at=NULL WHERE document_id=%s AND kind='extract_achievement'", (doc_id,))
     assert worker.run_once()
     assert len(llm.calls) == 1
     assert conn.execute("SELECT achievement_version_id FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()["achievement_version_id"] == version_id
@@ -97,6 +98,40 @@ def test_parser_failure_rolls_back_card_and_import(setup, monkeypatch, llm):
     assert worker.run_once()
     assert conn.execute("SELECT count(*) n FROM achievements").fetchone()["n"] == before
     assert conn.execute("SELECT count(*) n FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()["n"] == 0
+    stored = conn.execute("SELECT status,attempts FROM processing_jobs WHERE document_id=%s AND kind='extract_achievement'", (doc_id,)).fetchone()
+    assert stored == {"status": "failed", "attempts": 1}
+    assert not worker.run_once()
+
+
+def test_achievement_text_timeout_waits_for_manual_retry(setup, monkeypatch):
+    conn, storage, _, _ = setup
+    doc_id = source_document(setup, PUBLICATION)
+    settings = Settings(retry_seconds=0)
+    job = enqueue(conn, doc_id, settings)
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("extractor", settings.job_timeout)
+
+    monkeypatch.setattr("worker.service.subprocess.run", timeout)
+    worker = Worker(conn, storage, settings)
+    assert worker.run_once()
+    stored = conn.execute("SELECT status,attempts FROM processing_jobs WHERE id=%s", (job["id"],)).fetchone()
+    assert stored == {"status": "failed", "attempts": 1}
+    assert not worker.run_once()
+
+
+def test_migration_stops_legacy_automatic_retries(setup):
+    conn, storage, _, _ = setup
+    doc_id = source_document(setup, PUBLICATION)
+    settings = Settings(retry_seconds=0)
+    job = enqueue(conn, doc_id, settings)
+    conn.execute("UPDATE processing_jobs SET attempts=1,max_attempts=3,last_error='TimeoutExpired' WHERE id=%s", (job["id"],))
+    migration = Path("/migrations/14-achievement-manual-retry.sql").read_text(encoding="utf-8")
+    conn.execute(migration)
+    conn.execute(migration)
+    stored = conn.execute("SELECT status,attempts,max_attempts,last_error FROM processing_jobs WHERE id=%s", (job["id"],)).fetchone()
+    assert stored == {"status": "failed", "attempts": 1, "max_attempts": 1, "last_error": "TimeoutExpired"}
+    assert not Worker(conn, storage, settings).run_once()
 
 
 def test_migration_reschedules_old_job_and_preserves_existing_card(setup, llm):

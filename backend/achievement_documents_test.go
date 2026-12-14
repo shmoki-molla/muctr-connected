@@ -70,6 +70,10 @@ func testAchievementDocumentAPI(t *testing.T, app *App, owner, other, admin *htt
 	if err := json.Unmarshal(upload(owner, "Publication.pdf", pdf, map[string]string{"hint": "publication"}, 202), &uploaded); err != nil || uploaded.ID == "" {
 		t.Fatalf("invalid upload response: %v", err)
 	}
+	var maxAttempts int
+	if err := app.db.QueryRow(t.Context(), "SELECT max_attempts FROM processing_jobs WHERE document_id=$1 AND kind='extract_document'", uploaded.ID).Scan(&maxAttempts); err != nil || maxAttempts != 1 {
+		t.Fatal("expected a single text extraction attempt", err, maxAttempts)
+	}
 	for _, check := range []struct {
 		client *http.Client
 		count  int

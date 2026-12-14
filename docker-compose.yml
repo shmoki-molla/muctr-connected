@@ -43,6 +43,7 @@ services:
         psql -v ON_ERROR_STOP=1 -f /migrations/11-achievement-document-deletions.sql
         psql -v ON_ERROR_STOP=1 -f /migrations/12-entity-deletions.sql
         psql -v ON_ERROR_STOP=1 -f /migrations/13-llm-extraction.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/14-achievement-manual-retry.sql
         if [ "$$SEED_DEV_ACCOUNTS" = "true" ]; then
           psql -v ON_ERROR_STOP=1 -f /migrations/03-dev-auth-seed.sql
         fi

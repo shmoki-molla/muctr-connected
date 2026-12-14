@@ -12,7 +12,7 @@ import (
 
 const achievementParserVersion = "achievement-llm-v1"
 
-// Reuse immutable text. A new parser proposal never overwrites a student's card.
+// Reuse immutable text when available. A new parser proposal never overwrites a student's card.
 func (a *App) reparseAchievementDocument(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Reason string `json:"reason"`
@@ -60,19 +60,35 @@ func (a *App) reparseAchievementDocument(w http.ResponseWriter, r *http.Request)
 	var extraction, hint string
 	err = tx.QueryRow(ctx, `SELECT e.id::text,COALESCE((SELECT payload->>'achievement_hint' FROM processing_jobs WHERE document_id=$1 AND kind='extract_document' ORDER BY created_at,id LIMIT 1),'auto') FROM document_extractions e WHERE document_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, id).Scan(&extraction, &hint)
 	if missing(err) {
-		fail(w, 409, "Сначала дождитесь извлечения текста. Если оно завершилось ошибкой, требуется исправить или заменить исходный файл.")
-		return
-	}
-	if err != nil {
+		version := "document-text-v1:" + env("OCR_LANG", "rus+eng")
+		payload, _ := json.Marshal(map[string]string{"extractor_version": version, "achievement_hint": "auto"})
+		result, retryErr := tx.Exec(ctx, `INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload,max_attempts)
+ SELECT 'extract_document',d.id,COALESCE(j.idempotency_key,$2),COALESCE(j.payload,$3::jsonb),1
+ FROM recommendation_documents d LEFT JOIN LATERAL (
+   SELECT idempotency_key,payload FROM processing_jobs WHERE document_id=d.id AND kind='extract_document' ORDER BY created_at DESC,id DESC LIMIT 1
+ ) j ON true WHERE d.id=$1
+ ON CONFLICT(idempotency_key) DO UPDATE SET status='queued',attempts=0,max_attempts=1,last_error=NULL,finished_at=NULL,available_at=now()
+ WHERE processing_jobs.status='failed'`, id, "extract_document:"+id+":"+version, payload)
+		if retryErr != nil {
+			serverError(w, retryErr)
+			return
+		}
+		if result.RowsAffected() == 0 {
+			fail(w, 409, "Дождитесь извлечения текста из документа.")
+			return
+		}
+	} else if err != nil {
 		serverError(w, err)
 		return
-	}
-	payload, _ := json.Marshal(map[string]any{"parser_version": achievementParserVersion, "extraction_id": extraction, "achievement_hint": hint, "requested_by": u.ID, "reason": req.Reason})
-	_, err = tx.Exec(ctx, `INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload) VALUES('extract_achievement',$1,$2,$3)
- ON CONFLICT(idempotency_key) DO UPDATE SET status='queued',attempts=0,last_error=NULL,finished_at=NULL,available_at=now(),payload=EXCLUDED.payload WHERE processing_jobs.status='failed'`, id, "extract_achievement:"+id+":"+achievementParserVersion, payload)
-	if err != nil {
-		serverError(w, err)
-		return
+	} else {
+		payload, _ := json.Marshal(map[string]any{"parser_version": achievementParserVersion, "extraction_id": extraction, "achievement_hint": hint, "requested_by": u.ID, "reason": req.Reason})
+		_, err = tx.Exec(ctx, `INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload,max_attempts) VALUES('extract_achievement',$1,$2,$3,1)
+ ON CONFLICT(idempotency_key) DO UPDATE SET status='queued',attempts=0,max_attempts=1,last_error=NULL,finished_at=NULL,available_at=now(),payload=EXCLUDED.payload
+ WHERE processing_jobs.status='failed'`, id, "extract_achievement:"+id+":"+achievementParserVersion, payload)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	if err = tx.Commit(ctx); err != nil {
 		serverError(w, err)

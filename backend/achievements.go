@@ -131,7 +131,11 @@ func (a *App) uploadRecommendationDocument(w http.ResponseWriter, r *http.Reques
 	}
 	version := "document-text-v1:" + env("OCR_LANG", "rus+eng")
 	payload, _ := json.Marshal(map[string]string{"extractor_version": version, "achievement_hint": hint})
-	_, err = tx.Exec(ctx, `INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload) VALUES('extract_document',$1,$2,$3)`, id, "extract_document:"+id+":"+version, payload)
+	maxAttempts := 3
+	if purpose == "achievement" {
+		maxAttempts = 1
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload,max_attempts) VALUES('extract_document',$1,$2,$3,$4)`, id, "extract_document:"+id+":"+version, payload, maxAttempts)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -148,7 +152,7 @@ func (a *App) achievementDocuments(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	rows, err := a.db.Query(ctx, `SELECT d.id::text,d.original_filename,s.last_name||' '||s.first_name,
- COALESCE(j.status,'queued'),COALESCE(j.last_error,''),COALESCE(i.outcome,''),COALESCE(v.title,''),
+ COALESCE(j.status,'failed'),COALESCE(j.last_error,''),COALESCE(i.outcome,''),COALESCE(v.title,''),
  COALESCE(v.kind,''),COALESCE(v.status,''),COALESCE(v.event_date::text,''),
  COALESCE(i.parsed_fields,'{}'::jsonb),COALESCE(i.warnings,'[]'::jsonb),(NOT (`+achievementDeletionProtected+`) OR ($1::boolean AND COALESCE(v.status='confirmed',false)))
  FROM recommendation_documents d JOIN students s ON s.id=d.student_id

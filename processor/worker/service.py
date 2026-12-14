@@ -74,17 +74,18 @@ def enqueue(conn, document_id, settings, hint="auto"):
         raise ValueError("Unsupported achievement type hint")
     with conn.transaction():
         document = conn.execute(
-            "SELECT id,storage_status,original_filename FROM recommendation_documents WHERE id=%s FOR UPDATE", (document_id,)
+            "SELECT purpose,storage_status,original_filename FROM recommendation_documents WHERE id=%s FOR UPDATE", (document_id,)
         ).fetchone()
         if not document or document["storage_status"] != "ready":
             raise ValueError("Document must exist and have ready storage status")
         if Path(document["original_filename"]).suffix.lower() not in (".pdf", ".docx", ".png", ".jpg", ".jpeg"):
             raise ValueError("Unsupported document format")
         key = f"extract_document:{document_id}:{settings.extractor_version}"
+        max_attempts = 1 if document["purpose"] == "achievement" else 3
         conn.execute(
-            """INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload)
-               VALUES('extract_document',%s,%s,%s) ON CONFLICT(idempotency_key) DO NOTHING""",
-            (document_id, key, Jsonb({"extractor_version": settings.extractor_version, "achievement_hint": hint})),
+            """INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload,max_attempts)
+               VALUES('extract_document',%s,%s,%s,%s) ON CONFLICT(idempotency_key) DO NOTHING""",
+            (document_id, key, Jsonb({"extractor_version": settings.extractor_version, "achievement_hint": hint}), max_attempts),
         )
         return conn.execute("SELECT id,status FROM processing_jobs WHERE idempotency_key=%s", (key,)).fetchone()
 
@@ -203,8 +204,8 @@ class Worker:
                     (document["id"], self.settings.extractor_version),
                 ).fetchone()
                 self.conn.execute(
-                    """INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload)
-                       VALUES('extract_achievement',%s,%s,%s) ON CONFLICT(idempotency_key) DO NOTHING""",
+                    """INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload,max_attempts)
+                       VALUES('extract_achievement',%s,%s,%s,1) ON CONFLICT(idempotency_key) DO NOTHING""",
                     (document["id"], f'extract_achievement:{document["id"]}:{PARSER_VERSION}',
                      Jsonb({"parser_version": PARSER_VERSION, "extraction_id": str(extraction["id"]),
                             "achievement_hint": job["payload"].get("achievement_hint", "auto")})),
