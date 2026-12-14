@@ -4,16 +4,17 @@ import { api } from './api/driveApi';
 type Proof = { documentId: string; extractionId: string; fragmentIndex: number; quote: string; method: string };
 type Rule = { id: string; op?: string; children?: Rule[]; attribute?: string; operator?: string; value?: unknown; required?: boolean; gradeScale?: number | null; selector?: { kind: string; venueCategory?: string; quartileMax?: number }; period?: { lastYears?: number; start?: string; end?: string }; source?: Proof };
 type Checklist = { id: string; name: string; required: boolean; source?: Proof };
+type NumberedRequirement = { id: string; number?: string; text: string; sourceNumber?: string; source?: Proof };
 type Metadata = { title: string; organizer: string; thematicDescription: string; sourceDescription: string };
-export type RulesVersion = { id: string; data: Metadata; status: string; requirements: Rule; requiredDocuments: Checklist[]; deadlineAt: string | null; deadlineTimezone: string; opensAt: string | null; evaluationDate: string | null; bibliometricAdvantage: boolean };
-type Proposal = { id: string; fields: Record<string, { value: unknown; source?: Proof }>; requirements: Rule; requiredDocuments: Checklist[]; sources: { documentId: string; extractionId: string }[]; issues: { id: string; code: string; field?: string; ruleIds?: string[]; source?: Proof }[] };
+export type RulesVersion = { id: string; data: Metadata; status: string; requirements: Rule; requirementItems: NumberedRequirement[]; requiredDocuments: Checklist[]; deadlineAt: string | null; deadlineTimezone: string; opensAt: string | null; evaluationDate: string | null; bibliometricAdvantage: boolean };
+type Proposal = { id: string; fields: Record<string, { value: unknown; source?: Proof }>; requirements: Rule; requirementItems: NumberedRequirement[]; requiredDocuments: Checklist[]; sources: { documentId: string; extractionId: string }[]; issues: { id: string; code: string; field?: string; ruleIds?: string[]; source?: Proof }[] };
 type Resolution = { issueId: string; decision: string; reason: string; ruleIds: string[] };
 type Review = { metadataSources: Record<string, Proof>; resolutions: Resolution[]; reason: string };
 type Extraction = { fragments: { text: string; locator: { page?: number; block?: number | string } }[] };
 type Context = { root: string; version: string; proposal: Proposal; files: { id: string; name: string }[] };
 const attributes: Record<string, string> = { course: 'Курс', average_grade: 'Средний балл', achievement_count: 'Количество достижений', education_level: 'Уровень образования', study_status: 'Статус обучения', education_direction: 'Направление подготовки', manual_check: 'Требуется ручная проверка', unrestricted: 'Ограничения отсутствуют' };
 const enums: Record<string, Record<string, string>> = { education_level: { bachelor: 'Бакалавриат', specialist: 'Специалитет', master: 'Магистратура', postgraduate: 'Аспирантура', other: 'Другое' }, study_status: { enrolled: 'Обучается', academic_leave: 'Академический отпуск', graduated: 'Выпускник', expelled: 'Отчислен', transferred: 'Переведён' } };
-const issueLabels: Record<string, string> = { criterion_mapping_failed: 'Некоторые критерии не удалось преобразовать. Проверьте полноту по оригиналу', model_review_required: 'Требования извлечены автоматически. Проверьте полноту, формулировки и источники', automatic_extraction_disabled: 'Автоматическое заполнение отключено; условия требуют проверки', unsupported_condition: 'Условие требует ручного разбора', ambiguous_logic: 'Неясна связь И / ИЛИ', grade_scale_missing: 'Не указана шкала среднего балла', missing_field: 'Поле не найдено', conflicting_field: 'Источники расходятся', deadline_ambiguous: 'Срок неоднозначен', documents_not_found: 'Не выделен перечень документов', unclassified_text: 'Неразобранный фрагмент', amendment_requires_review: 'Сверьте изменение условий', template_requires_review: 'Сверьте форму заявки', no_requirements_found: 'Условия не выделены', publication_period_ambiguous: 'Период публикаций неоднозначен', mixed_metadata_conditions: 'Условие внутри описания', document_or_eligibility_ambiguous: 'Документ или условие допуска', ambiguous_direction_list: 'Уточните направления подготовки', analysis_limit: 'Часть текста требует ручного разбора', long_block: 'Длинный блок требует ручного разбора', no_text: 'Текст отсутствует' };
+const issueLabels: Record<string, string> = { criterion_mapping_failed: 'Некоторые критерии не удалось преобразовать. Проверьте полноту по оригиналу', model_review_required: 'Требования извлечены автоматически. Проверьте полноту, формулировки и источники', automatic_extraction_disabled: 'Автоматическое заполнение отключено; условия требуют проверки', unsupported_condition: 'Условие требует ручного разбора', ambiguous_logic: 'Неясна связь И / ИЛИ', grade_scale_missing: 'Не указана шкала среднего балла', missing_field: 'Поле не найдено', conflicting_field: 'Источники расходятся', deadline_ambiguous: 'Срок неоднозначен', documents_not_found: 'Не выделен перечень документов', unclassified_text: 'Неразобранный фрагмент', amendment_requires_review: 'Сверьте изменение условий', template_requires_review: 'Сверьте форму заявки', no_requirements_found: 'Условия не выделены', publication_period_ambiguous: 'Период публикаций неоднозначен', mixed_metadata_conditions: 'Условие внутри описания', document_or_eligibility_ambiguous: 'Документ или условие допуска', ambiguous_direction_list: 'Уточните направления подготовки', analysis_limit: 'Часть текста требует ручного разбора', long_block: 'Длинный блок требует ручного разбора', split_requirements_review: 'Документы обработаны по частям. Сверьте связи между пунктами', no_text: 'В одном из источников отсутствует распознанный текст' };
 const fieldLabels: Record<string, string> = { title: 'Название', organizer: 'Организатор', thematicDescription: 'Научная тематика', deadlineAt: 'Срок подачи', opensAt: 'Начало подачи', requiredDocuments: 'Отсутствие дополнительных документов', bibliometricAdvantage: 'Преимущество по библиометрии' };
 const uid = () => crypto.randomUUID();
 const emptyRule = (): Rule => ({ id: uid(), attribute: 'manual_check', operator: 'unknown', value: '', required: true });
@@ -46,20 +47,165 @@ function RuleEditor({ rule, onChange, context, depth = 0 }: { rule: Rule; onChan
 
 function ReadRule({ rule }: { rule: Rule }) { if (rule.op) return <div className="rule-group"><strong>{rule.op === 'and' ? 'Все условия' : 'Любое из условий'}</strong>{rule.children?.map(r => <ReadRule key={r.id} rule={r} />)}</div>; const value = enums[rule.attribute || ''] ? (Array.isArray(rule.value) ? rule.value : [rule.value]).map(v => enums[rule.attribute!][String(v)] || String(v)).join(', ') : Array.isArray(rule.value) ? rule.value.join(' — ') : String(rule.value); return <div className="rule-leaf"><p>{attributes[rule.attribute || '']} · {({ eq: 'равно', gte: 'не менее', lte: 'не более', between: 'от / до', in: 'одно из', contains: 'содержит', unknown: 'нужна сверка' } as Record<string, string>)[rule.operator || '']} {value} · {rule.required ? 'обязательно' : 'дополнительный критерий'}</p>{rule.gradeScale && <p>Шкала: {rule.gradeScale}</p>}{rule.selector && <p>Вид: {rule.selector.kind} · {rule.selector.venueCategory || 'любая категория'}{rule.selector.quartileMax ? ` · квартиль до Q${rule.selector.quartileMax}` : ''}</p>}{rule.period && <p>Период: {rule.period.lastYears ? `последние ${rule.period.lastYears} лет на дату оценки` : `${rule.period.start} — ${rule.period.end}`}</p>}{rule.source && <blockquote>{rule.source.quote}</blockquote>}</div>; }
 
+
+function ReadRequirementItems({ items }: { items: NumberedRequirement[] }) {
+ return <ol className="competition-points" role="list">
+   {items.map(item => <li key={item.id}>
+    <strong>{item.number}.</strong> {item.text}
+    {item.sourceNumber && <small className="muted"> · п. {item.sourceNumber} источника</small>}
+   </li>)}
+ </ol>;
+}
+
+function RequirementItemsEditor({ items, context, onChange }: { items: NumberedRequirement[]; context: Context; onChange: (items: NumberedRequirement[]) => void }) {
+ function update(id: string, patch: Partial<NumberedRequirement>) {
+  onChange(items.map(item => item.id === id ? { ...item, ...patch } : item));
+ }
+ return <section>
+  <h3>Требования по пунктам</h3>
+  {items.map((item, index) => <fieldset className="rule-leaf" key={item.id}>
+   <legend>Пункт 1.{index + 1}</legend>
+   <label>Текст требования<textarea required rows={3} maxLength={1200} value={item.text} onChange={event => update(item.id, { text: event.target.value })} /></label>
+   <label>Номер в положении, если указан<input maxLength={39} value={item.sourceNumber ?? ''} onChange={event => update(item.id, { sourceNumber: event.target.value })} /></label>
+   <SourcePicker context={context} value={item.source} onChange={source => update(item.id, { source })} />
+   <button type="button" className="text-button" onClick={() => onChange(items.filter(point => point.id !== item.id))}>Удалить пункт</button>
+  </fieldset>)}
+  <button type="button" className="secondary" disabled={items.length >= 100} onClick={() => onChange([...items, { id: uid(), text: '' }])}>Добавить пункт</button>
+ </section>;
+}
+
 export default function CompetitionRules({ root, version, latest, archived, published, files, admin, onSaved }: { root: string; version: RulesVersion; latest: boolean; archived: boolean; published: boolean; files: { id: string; name: string }[]; admin: boolean; onSaved: () => void }) {
  const [result, setResult] = useState<{ proposal: Proposal | null; review: Review | null; status: string; error: string } | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [tick, setTick] = useState(0);
  useEffect(() => { if (!admin) return; const controller = new AbortController(); let timer: number; api<typeof result>(`/api/competitions/${root}/requirements?version=${version.id}`, { signal: controller.signal }).then(data => { if (controller.signal.aborted) return; setResult(data); if (data && ['queued', 'running'].includes(data.status)) timer = window.setTimeout(() => setTick(t => t + 1), 4000); }).catch(e => { if (!controller.signal.aborted) setError(e.message); }); return () => { controller.abort(); window.clearTimeout(timer); }; }, [admin, root, version.id, tick]);
  async function action(path: string, data: object) { setBusy(true); setError(''); try { await api(`/api/competitions/${root}/${path}`, { method: 'POST', body: JSON.stringify(data) }); onSaved(); setTick(t => t + 1); } catch (e) { setError(e instanceof Error ? e.message : 'Ошибка сохранения'); } finally { setBusy(false); } }
- return <section className="panel form-panel competition-section"><h2>Требования и публикация</h2><p className="notice">Автоматически извлечённые требования могут содержать ошибки и пропуски. Перед использованием проверьте их по исходному документу.</p>{error && <div className="alert-error" role="alert">{error}</div>}{admin ? <>{!result ? <p>Загрузка разбора…</p> : result.proposal ? <RulesReview key={result.proposal.id + version.id} proposal={result.proposal} review={result.review} version={version} context={{ root, version: version.id, proposal: result.proposal, files }} disabled={!latest || archived || busy} save={data => action('review', data)} /> : <p>{result.status === 'failed' ? `Разбор не выполнен: ${result.error}` : result.status === 'not_queued' ? 'Разбор ещё не назначен. Для этой редакции запустите повтор обработки.' : 'Документы обрабатываются. Результат появится автоматически.'}</p>}{latest && !archived && <><form onSubmit={e => { e.preventDefault(); const form = new FormData(e.currentTarget); void action('extract', { baseVersionId: version.id, reason: form.get('reason') }); }}><label>Основание повторной обработки<input name="reason" required maxLength={1000} /></label><button className="secondary" disabled={busy}>Повторить обработку</button></form><form onSubmit={e => { e.preventDefault(); const form = new FormData(e.currentTarget); void action('publication', { baseVersionId: version.id, action: form.get('action'), reason: form.get('reason'), acknowledged: form.get('ack') === 'on' }); }}><label>Действие<select name="action"><option value="publish" disabled={version.status !== 'needs_review'}>Опубликовать проверенную редакцию</option>{published && <option value="withdraw">Отозвать активную публикацию</option>}</select></label><label>Основание<input name="reason" required maxLength={1000} /></label><label className="achievement-checkbox"><input name="ack" type="checkbox" required />Подтверждаю изменение публикации</label><button className="primary" disabled={busy || (version.status !== 'needs_review' && !published)}>Применить</button></form></>}</> : <><p>Срок подачи: {version.deadlineAt ? new Date(version.deadlineAt).toLocaleString('ru-RU', { timeZone: version.deadlineTimezone || 'UTC' }) : 'Не указан'} · {version.deadlineTimezone}</p><p>Дата оценки: {version.evaluationDate}</p>{version.requirements?.id && <ReadRule rule={version.requirements} />}{version.requiredDocuments.map(d => <p key={d.id}>{d.required ? 'Обязательно' : 'При наличии'} · {d.name}</p>)}</>}</section>;
+ const items = version.requirementItems ?? [];
+ return <section className="panel form-panel competition-section">
+  <h2>{admin ? 'Требования и публикация' : 'Требования конкурса'}</h2>
+  {error && <div className="alert-error" role="alert">{error}</div>}
+  {admin ? <>
+   {!result ? <p>Загрузка разбора…</p> : result.proposal
+    ? <RulesReview key={result.proposal.id + version.id} proposal={result.proposal} review={result.review} version={version}
+       context={{ root, version: version.id, proposal: result.proposal, files }} disabled={!latest || archived || busy} save={data => action('review', data)} />
+    : <p>{result.status === 'failed' ? `Разбор не выполнен: ${result.error}` : result.status === 'not_queued'
+      ? 'Разбор ещё не назначен. Для этой редакции запустите повтор обработки.'
+      : 'Документы обрабатываются. Результат появится автоматически.'}</p>}
+   {latest && !archived && <>
+    <form onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void action('extract', { baseVersionId: version.id, reason: form.get('reason') }); }}>
+     <label>Основание повторной обработки<input name="reason" required maxLength={1000} /></label>
+     <button className="secondary" disabled={busy}>Повторить обработку</button>
+    </form>
+    <form onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void action('publication', { baseVersionId: version.id, action: form.get('action'), reason: form.get('reason'), acknowledged: form.get('ack') === 'on' }); }}>
+     <label>Действие<select name="action"><option value="publish" disabled={version.status !== 'needs_review'}>Опубликовать проверенную редакцию</option>{published && <option value="withdraw">Отозвать активную публикацию</option>}</select></label>
+     <label>Основание<input name="reason" required maxLength={1000} /></label>
+     <label className="achievement-checkbox"><input name="ack" type="checkbox" required />Подтверждаю изменение публикации</label>
+     <button className="primary" disabled={busy || (version.status !== 'needs_review' && !published)}>Применить</button>
+    </form>
+   </>}
+  </> : <>
+   <p>Срок подачи: {version.deadlineAt ? new Date(version.deadlineAt).toLocaleString('ru-RU', { timeZone: version.deadlineTimezone || 'UTC' }) : 'Не указан'} · {version.deadlineTimezone}</p>
+   <p>Дата оценки: {version.evaluationDate}</p>
+   {items.length > 0 && <ReadRequirementItems items={items} />}
+   {version.requirements?.id && (items.length
+    ? <details><summary>Условия допуска</summary><ReadRule rule={version.requirements} /></details>
+    : <ReadRule rule={version.requirements} />)}
+   {version.requiredDocuments.map(doc => <p key={doc.id}>{doc.required ? 'Обязательно' : 'При наличии'} · {doc.name}</p>)}
+  </>}
+ </section>;
 }
 
 function RulesReview({ proposal, review, version, context, disabled, save }: { proposal: Proposal; review: Review | null; version: RulesVersion; context: Context; disabled: boolean; save: (data: object) => Promise<void> }) {
  const field = (key: string) => proposal.fields[key]?.value;
  const [data, setData] = useState<Metadata>(review ? version.data : { ...version.data, ...Object.fromEntries(['title', 'organizer', 'thematicDescription'].filter(k => typeof field(k) === 'string').map(k => [k, field(k)])) });
  const [tree, setTree] = useState<Rule>(structuredClone(review ? version.requirements : proposal.requirements)); const [docs, setDocs] = useState<Checklist[]>(structuredClone(review ? version.requiredDocuments : proposal.requiredDocuments));
- const [sources, setSources] = useState<Record<string, Proof>>(review?.metadataSources || Object.fromEntries(Object.entries(proposal.fields).filter(([, f]) => !!f.source).map(([k, f]) => [k.startsWith('deadline') ? 'deadlineAt' : k, f.source!])));
- const [deadline, setDeadline] = useState(review ? localTime(version.deadlineAt, version.deadlineTimezone) : `${field('deadlineDate') || ''}T${field('deadlineTime') || ''}`); const [zone, setZone] = useState(review ? version.deadlineTimezone : String(field('deadlineTimezone') || '')); const [opens, setOpens] = useState(review ? localTime(version.opensAt, version.deadlineTimezone) : ''); const [date, setDate] = useState(review ? version.evaluationDate || '' : String(field('deadlineDate') || '')); const [biblio, setBiblio] = useState(review ? version.bibliometricAdvantage : !!field('bibliometricAdvantage'));
+ const [items, setItems] = useState<NumberedRequirement[]>(structuredClone((review ? version.requirementItems : proposal.requirementItems) ?? []));
+ const [sources, setSources] = useState<Record<string, Proof>>(() => {
+  if (review) return review.metadataSources;
+  const entries = [
+   ['title', proposal.fields.title?.source], ['organizer', proposal.fields.organizer?.source],
+   ['thematicDescription', proposal.fields.thematicDescription?.source],
+   ['deadlineAt', proposal.fields.deadlineDate?.source ?? proposal.fields.deadlineTime?.source],
+   ['opensAt', proposal.fields.opensDate?.source ?? proposal.fields.opensTime?.source],
+   ['bibliometricAdvantage', proposal.fields.bibliometricAdvantage?.source],
+  ] as const;
+  const selected: Record<string, Proof> = {};
+  for (const [name, proof] of entries) if (proof) selected[name] = proof;
+  return selected;
+ });
+ const [deadline, setDeadline] = useState(review ? localTime(version.deadlineAt, version.deadlineTimezone)
+  : field('deadlineDate') && field('deadlineTime') ? `${field('deadlineDate')}T${field('deadlineTime')}` : '');
+ const [zone, setZone] = useState(review ? version.deadlineTimezone : String(field('deadlineTimezone') || ''));
+ const [opens, setOpens] = useState(review ? localTime(version.opensAt, version.deadlineTimezone)
+  : field('opensDate') && field('opensTime') ? `${field('opensDate')}T${field('opensTime')}` : '');
+ const [date, setDate] = useState(review ? version.evaluationDate || '' : String(field('evaluationDate') || ''));
+ const [biblio, setBiblio] = useState(review ? version.bibliometricAdvantage : field('bibliometricAdvantage') === true);
  const [resolutions, setResolutions] = useState<Resolution[]>(review?.resolutions || proposal.issues.map(i => ({ issueId: i.id, decision: i.ruleIds?.length ? 'rule' : 'verified', ruleIds: i.ruleIds || [], reason: '' }))); const [reason, setReason] = useState(''); const [ack, setAck] = useState(false);
  const allLeaves = leaves(tree); const proofKeys = ['title', 'organizer', 'thematicDescription', 'deadlineAt', ...(opens ? ['opensAt'] : []), ...(biblio ? ['bibliometricAdvantage'] : []), ...(!docs.length ? ['requiredDocuments'] : [])];
- return <form onSubmit={e => { e.preventDefault(); void save({ baseVersionId: version.id, proposalId: proposal.id, data, deadlineLocal: deadline, deadlineTimezone: zone, opensLocal: opens, evaluationDate: date, bibliometricAdvantage: biblio, requirements: tree, requiredDocuments: docs, metadataSources: Object.fromEntries(proofKeys.filter(k => sources[k]).map(k => [k, sources[k]])), resolutions, reason, documentsReviewed: ack, acknowledged: ack }); }}><fieldset disabled={disabled}><p className="muted">Требования извлечены автоматически и могут содержать ошибки или пропуски. Проверьте их по исходному документу перед использованием. Изменяйте, удаляйте или добавляйте пункты ниже. Проверьте распознанные критерии, значения и связи И/ИЛИ перед подтверждением.</p>{(['title', 'organizer', 'thematicDescription'] as const).map(k => <label key={k}>{fieldLabels[k]}<textarea required maxLength={k === 'thematicDescription' ? 10000 : 255} rows={k === 'thematicDescription' ? 3 : 1} value={data[k]} onChange={e => setData({ ...data, [k]: e.target.value })} /></label>)}<label>Окончание подачи, местное время<input type="datetime-local" required value={deadline} onChange={e => setDeadline(e.target.value)} /></label><label>Часовой пояс<input required value={zone} placeholder="Europe/Moscow или UTC — сверить с положением" onChange={e => setZone(e.target.value)} /></label><label>Начало подачи, если задано<input type="datetime-local" value={opens} onChange={e => setOpens(e.target.value)} /></label><label>Дата оценки условий и относительных периодов<input type="date" required value={date} onChange={e => setDate(e.target.value)} /></label><label className="achievement-checkbox"><input type="checkbox" checked={biblio} onChange={e => setBiblio(e.target.checked)} />В положении предусмотрено преимущество по библиометрии</label><details><summary>Источники полей · необходимо проверить</summary>{proofKeys.map(key => <div key={key}><h4>{fieldLabels[key]}</h4><SourcePicker context={context} value={sources[key]} onChange={source => setSources({ ...sources, [key]: source })} /></div>)}</details><h3>Условия допуска</h3><RuleEditor rule={tree} onChange={setTree} context={context} /><h3>Документы для заявки</h3>{docs.map((doc, i) => <fieldset key={doc.id}><label>Название<input required maxLength={500} value={doc.name} onChange={e => setDocs(docs.map((d, j) => j === i ? { ...d, name: e.target.value } : d))} /></label><label className="achievement-checkbox"><input type="checkbox" checked={doc.required} onChange={e => setDocs(docs.map((d, j) => j === i ? { ...d, required: e.target.checked } : d))} />Обязателен</label><SourcePicker context={context} value={doc.source} onChange={source => setDocs(docs.map((d, j) => j === i ? { ...d, source } : d))} /><button type="button" className="text-button" onClick={() => setDocs(docs.filter((_, j) => i !== j))}>Удалить документ</button></fieldset>)}<button type="button" className="secondary" onClick={() => setDocs([...docs, { id: uid(), name: '', required: true }])}>Добавить документ</button><h3>Замечания извлечения · {proposal.issues.length}</h3>{proposal.issues.map((issue, i) => { const resolution = resolutions[i]; const update = (patch: Partial<Resolution>) => setResolutions(resolutions.map((r, j) => i === j ? { ...r, ...patch } : r)); return <details key={issue.id}><summary>{i + 1}. {issueLabels[issue.code] || 'Проверьте качество распознавания'}{issue.field ? ` · ${fieldLabels[issue.field] || 'поле'}` : ''}{resolution.reason ? ' · решение заполнено' : ''}</summary>{issue.source && <blockquote>{issue.source.quote}</blockquote>}<label>Решение<select value={resolution.decision} onChange={e => update({ decision: e.target.value, ruleIds: [] })}>{Object.entries({ rule: 'Сохранено в обязательном условии', document: 'Учтено в обязательном документе', verified: 'Проверено по оригиналу', informational: 'Информационный фрагмент', superseded: 'Заменено изменением условий' }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>{['rule', 'superseded', 'document'].includes(resolution.decision) && <label>Связанные пункты<select multiple value={resolution.ruleIds} onChange={e => update({ ruleIds: Array.from(e.target.selectedOptions, o => o.value) })}>{(resolution.decision === 'document' ? docs.filter(d => d.required).map(d => ({ id: d.id, label: d.name })) : allLeaves.filter(r => r.required).map((r, j) => ({ id: r.id, label: `${j + 1}. ${attributes[r.attribute || '']} · ${String(r.value).slice(0, 80)}` }))).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}<label>Основание решения<textarea required maxLength={1000} value={resolution.reason} onChange={e => update({ reason: e.target.value })} /></label></details>; })}<label>Основание проверки редакции<textarea required maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label><label className="achievement-checkbox"><input type="checkbox" required checked={ack} onChange={e => setAck(e.target.checked)} />Сверены все документы, условия, сроки, часовой пояс и комплект заявки</label><button className="primary">Сохранить проверенные условия в новой редакции</button></fieldset></form>;
+ return <form onSubmit={event => {
+  event.preventDefault();
+  void save({
+   baseVersionId: version.id, proposalId: proposal.id, data, deadlineLocal: deadline, deadlineTimezone: zone,
+   opensLocal: opens, evaluationDate: date, bibliometricAdvantage: biblio, requirements: tree,
+   requirementItems: items, requiredDocuments: docs,
+   metadataSources: Object.fromEntries(proofKeys.filter(key => sources[key]).map(key => [key, sources[key]])),
+   resolutions, reason, documentsReviewed: ack, acknowledged: ack,
+  });
+ }}>
+  <fieldset disabled={disabled}>
+   <p className="muted">Сверьте требования и цитаты с оригиналом. Проверьте связи И/ИЛИ перед подтверждением.</p>
+   {(['title', 'organizer', 'thematicDescription'] as const).map(key => <label key={key}>{fieldLabels[key]}
+    <textarea required maxLength={key === 'thematicDescription' ? 10000 : 255} rows={key === 'thematicDescription' ? 3 : 1}
+     value={data[key]} onChange={event => setData({ ...data, [key]: event.target.value })} />
+   </label>)}
+   <label>Окончание подачи, местное время<input type="datetime-local" required value={deadline} onChange={event => setDeadline(event.target.value)} /></label>
+   <label>Часовой пояс<input required value={zone} placeholder="Europe/Moscow или UTC" onChange={event => setZone(event.target.value)} /></label>
+   <label>Начало подачи, если задано<input type="datetime-local" value={opens} onChange={event => setOpens(event.target.value)} /></label>
+   <label>Дата оценки условий и относительных периодов<input type="date" required value={date} onChange={event => setDate(event.target.value)} /></label>
+   <label className="achievement-checkbox"><input type="checkbox" checked={biblio} onChange={event => setBiblio(event.target.checked)} />В положении предусмотрено преимущество по библиометрии</label>
+   <details>
+    <summary>Источники полей</summary>
+    {proofKeys.map(key => <div key={key}>
+     <h4>{fieldLabels[key]}</h4>
+     <SourcePicker context={context} value={sources[key]} onChange={source => setSources({ ...sources, [key]: source })} />
+    </div>)}
+   </details>
+   <RequirementItemsEditor items={items} context={context} onChange={setItems} />
+   <h3>Условия допуска</h3>
+   <RuleEditor rule={tree} onChange={setTree} context={context} />
+   <h3>Документы для заявки</h3>
+   {docs.map(doc => {
+    const update = (patch: Partial<Checklist>) => setDocs(docs.map(entry => entry.id === doc.id ? { ...entry, ...patch } : entry));
+    return <fieldset key={doc.id}>
+     <label>Название<input required maxLength={500} value={doc.name} onChange={event => update({ name: event.target.value })} /></label>
+     <label className="achievement-checkbox"><input type="checkbox" checked={doc.required} onChange={event => update({ required: event.target.checked })} />Обязателен</label>
+     <SourcePicker context={context} value={doc.source} onChange={source => update({ source })} />
+     <button type="button" className="text-button" onClick={() => setDocs(docs.filter(entry => entry.id !== doc.id))}>Удалить документ</button>
+    </fieldset>;
+   })}
+   <button type="button" className="secondary" onClick={() => setDocs([...docs, { id: uid(), name: '', required: true }])}>Добавить документ</button>
+   <h3>Замечания извлечения · {proposal.issues.length}</h3>
+   {proposal.issues.map((issue, index) => {
+    const resolution = resolutions[index];
+    const update = (patch: Partial<Resolution>) => setResolutions(resolutions.map((entry, i) => i === index ? { ...entry, ...patch } : entry));
+    const links = resolution.decision === 'document'
+     ? docs.filter(doc => doc.required).map(doc => ({ id: doc.id, label: doc.name }))
+     : allLeaves.filter(rule => rule.required).map((rule, i) => ({ id: rule.id, label: `${i + 1}. ${attributes[rule.attribute || '']} · ${String(rule.value).slice(0, 80)}` }));
+    return <details key={issue.id}>
+     <summary>{index + 1}. {issueLabels[issue.code] || 'Проверьте качество распознавания'}{issue.field ? ` · ${fieldLabels[issue.field] || 'поле'}` : ''}{resolution.reason ? ' · решение заполнено' : ''}</summary>
+     {issue.source && <blockquote>{issue.source.quote}</blockquote>}
+     <label>Решение<select value={resolution.decision} onChange={event => update({ decision: event.target.value, ruleIds: [] })}>
+      {Object.entries({ rule: 'Сохранено в обязательном условии', document: 'Учтено в обязательном документе', verified: 'Проверено по оригиналу', informational: 'Информационный фрагмент', superseded: 'Заменено изменением условий' }).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+     </select></label>
+     {['rule', 'superseded', 'document'].includes(resolution.decision) && <label>Связанные пункты
+      <select multiple value={resolution.ruleIds} onChange={event => update({ ruleIds: Array.from(event.target.selectedOptions, option => option.value) })}>
+       {links.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+     </label>}
+     <label>Основание решения<textarea required maxLength={1000} value={resolution.reason} onChange={event => update({ reason: event.target.value })} /></label>
+    </details>;
+   })}
+   <label>Основание проверки редакции<textarea required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
+   <label className="achievement-checkbox"><input type="checkbox" required checked={ack} onChange={event => setAck(event.target.checked)} />Сверены все документы, условия, сроки, часовой пояс и комплект заявки</label>
+   <button className="primary">Сохранить проверенные условия в новой редакции</button>
+  </fieldset>
+ </form>;
 }

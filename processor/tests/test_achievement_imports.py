@@ -3,27 +3,18 @@ from pathlib import Path
 
 from docx import Document
 
-from worker.achievements import PARSER_VERSION, LEGACY_PARSER_VERSION, parse_achievement
+from worker.achievements import PARSER_VERSION, parse_achievement
 from worker.achievement_imports import save_import
 from worker.service import Settings, Worker, enqueue
 from .test_queue import environment, setup, add_document
-from .test_achievements import PUBLICATION
+from .llm_fixtures import PUBLICATION, FakeLLM, publication_reply
 from psycopg.types.json import Jsonb
-import uuid
 import pytest
-from .test_publications import response
 
 
-@pytest.fixture(autouse=True)
-def publication_model_response(monkeypatch):
-    # Deterministic HTTP boundary substitute: DB atomicity/idempotency tests do
-    # not need a GPU. Actual artifact parity is checked separately.
-    def predict(text):
-        return response(text, title=["Объяснимый подбор научных конкурсов"], authors=["Иванов И.И.", "Петров П.П."],
-                        publication_date=["15 апреля 2026 года"], journal=["Университетская наука"],
-                        doi=["https://doi.org/10.1234/ABC.2026.7."], udc=["004.891.2"],
-                        abstract=["Предложена система подбора конкурсов."], keywords=["конкурсы; рекомендации; портфолио"])
-    monkeypatch.setattr("worker.publications.predict", predict)
+@pytest.fixture
+def llm():
+    return FakeLLM(publication_reply)
 
 
 def source_document(setup, text):
@@ -38,14 +29,15 @@ def source_document(setup, text):
     return doc_id
 
 
-def test_text_to_draft_pipeline_is_atomic_and_retry_does_not_duplicate(setup):
+def test_text_to_draft_pipeline_is_atomic_and_retry_does_not_duplicate(setup, llm):
     conn, storage, _, _ = setup
     settings = Settings(retry_seconds=0)
     doc_id = source_document(setup, PUBLICATION)
     enqueue(conn, doc_id, settings)
-    worker = Worker(conn, storage, settings)
+    worker = Worker(conn, storage, settings, llm)
     assert worker.run_once()  # Text extraction schedules the parser atomically.
     assert worker.run_once()
+    assert len(llm.calls) == 1
     imported = conn.execute("SELECT * FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()
     assert imported["outcome"] == "draft_created"
     version_id = imported["achievement_version_id"]
@@ -59,6 +51,7 @@ def test_text_to_draft_pipeline_is_atomic_and_retry_does_not_duplicate(setup):
     assert conn.execute("SELECT count(*) n FROM achievement_evidence WHERE achievement_version_id=%s", (version_id,)).fetchone()["n"] == 1
     conn.execute("UPDATE processing_jobs SET status='queued',finished_at=NULL WHERE document_id=%s AND kind='extract_achievement'", (doc_id,))
     assert worker.run_once()
+    assert len(llm.calls) == 1
     assert conn.execute("SELECT achievement_version_id FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()["achievement_version_id"] == version_id
     assert conn.execute("SELECT count(*) n FROM recommendation_audit_events WHERE achievement_version_id=%s", (version_id,)).fetchone()["n"] == 1
     conn.execute(Path("/migrations/06-achievement-imports.sql").read_text(encoding="utf-8"))
@@ -66,7 +59,7 @@ def test_text_to_draft_pipeline_is_atomic_and_retry_does_not_duplicate(setup):
     # A new parser version must not overwrite or duplicate a card already linked to the document.
     document = conn.execute("SELECT * FROM recommendation_documents WHERE id=%s", (doc_id,)).fetchone()
     extraction = conn.execute("SELECT * FROM document_extractions WHERE id=%s", (imported["extraction_id"],)).fetchone()
-    proposal = parse_achievement(extraction["fragments"])
+    proposal = parse_achievement(extraction["fragments"], "auto", llm, settings.job_timeout)
     proposal["parser_version"] += "-next"
     before = conn.execute("SELECT count(*) n FROM achievements").fetchone()["n"]
     with conn.transaction():
@@ -75,24 +68,24 @@ def test_text_to_draft_pipeline_is_atomic_and_retry_does_not_duplicate(setup):
     assert conn.execute("SELECT achievement_id FROM achievement_document_links WHERE document_id=%s", (doc_id,)).fetchone()["achievement_id"] == version["achievement_id"]
 
 
-def test_unknown_type_retains_proposal_without_fabricated_card(setup):
+def test_unknown_type_retains_proposal_without_fabricated_card(setup, llm):
     conn, storage, _, _ = setup
     doc_id = source_document(setup, "Неизвестный документ без реквизитов")
     settings = Settings()
     enqueue(conn, doc_id, settings)
-    worker = Worker(conn, storage, settings)
+    worker = Worker(conn, storage, settings, llm)
     assert worker.run_once() and worker.run_once()
     result = conn.execute("SELECT * FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()
     assert result["outcome"] == "needs_information" and result["achievement_version_id"] is None
-    assert any(w["code"] == "unknown_or_ambiguous_type" for w in result["warnings"])
+    assert any(w["code"] == "unknown_document_type" for w in result["warnings"])
 
 
-def test_parser_failure_rolls_back_card_and_import(setup, monkeypatch):
+def test_parser_failure_rolls_back_card_and_import(setup, monkeypatch, llm):
     conn, storage, _, _ = setup
     doc_id = source_document(setup, PUBLICATION)
     settings = Settings(retry_seconds=0)
     enqueue(conn, doc_id, settings)
-    worker = Worker(conn, storage, settings)
+    worker = Worker(conn, storage, settings, llm)
     assert worker.run_once()
 
     def fail_after_insert(conn, document, extraction, parsed):
@@ -106,19 +99,36 @@ def test_parser_failure_rolls_back_card_and_import(setup, monkeypatch):
     assert conn.execute("SELECT count(*) n FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()["n"] == 0
 
 
-def test_legacy_queue_then_new_proposal_preserves_existing_card(setup):
+def test_migration_reschedules_old_job_and_preserves_existing_card(setup, llm):
     conn, storage, _, _ = setup
     doc_id = source_document(setup, PUBLICATION)
     settings = Settings(retry_seconds=0)
     enqueue(conn, doc_id, settings)
-    worker = Worker(conn, storage, settings)
+    worker = Worker(conn, storage, settings, llm)
     assert worker.run_once()
-    # Simulate an achievement job already queued before the deployment.
-    conn.execute("UPDATE processing_jobs SET payload=jsonb_set(payload,'{parser_version}',%s) WHERE document_id=%s AND kind='extract_achievement'", (Jsonb(LEGACY_PARSER_VERSION), doc_id))
-    assert worker.run_once()
+    legacy_version = "achievement-nlp-v3"
+    conn.execute(
+        """UPDATE processing_jobs SET idempotency_key=%s,payload=jsonb_set(payload,'{parser_version}',%s),
+                 status='running',locked_at=now(),locked_by='previous-worker',attempts=1
+           WHERE document_id=%s AND kind='extract_achievement'""",
+        (f"extract_achievement:{doc_id}:{legacy_version}", Jsonb(legacy_version), doc_id),
+    )
+    document = conn.execute("SELECT * FROM recommendation_documents WHERE id=%s", (doc_id,)).fetchone()
+    extraction = conn.execute("SELECT * FROM document_extractions WHERE document_id=%s", (doc_id,)).fetchone()
+    parsed = parse_achievement(extraction["fragments"], "auto", llm, settings.job_timeout)
+    parsed["parser_version"] = legacy_version
+    with conn.transaction():
+        save_import(conn, document, extraction, parsed)
     old = conn.execute("SELECT * FROM achievement_imports WHERE document_id=%s", (doc_id,)).fetchone()
-    assert old["parser_version"] == LEGACY_PARSER_VERSION
-    conn.execute("""INSERT INTO processing_jobs(kind,document_id,idempotency_key,payload) VALUES('extract_achievement',%s,%s,%s)""", (doc_id,str(uuid.uuid4()),Jsonb({"parser_version":PARSER_VERSION,"extraction_id":str(old["extraction_id"])})))
+    assert old["parser_version"] == legacy_version
+    migration = Path("/migrations/13-llm-extraction.sql").read_text(encoding="utf-8")
+    conn.execute(migration)
+    conn.execute(migration)
+    jobs = conn.execute(
+        "SELECT status,payload->>'parser_version' AS parser FROM processing_jobs WHERE document_id=%s AND kind='extract_achievement'",
+        (doc_id,),
+    ).fetchall()
+    assert sorted((job["parser"], job["status"]) for job in jobs) == [(PARSER_VERSION, "queued"), (legacy_version, "failed")]
     assert worker.run_once()
     new = conn.execute("SELECT * FROM achievement_imports WHERE document_id=%s AND parser_version=%s", (doc_id,PARSER_VERSION)).fetchone()
     assert new["outcome"] == "needs_information" and new["achievement_version_id"] is None

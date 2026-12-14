@@ -4,9 +4,10 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from worker.competition_manual import COMPETITION_PARSER_VERSION
+from worker.competition_analysis import COMPETITION_PARSER_VERSION
 from worker.service import Settings, Worker, enqueue
 from .test_queue import environment, setup, add_document
+from .llm_fixtures import FakeLLM, competition_reply
 
 
 def contest(setup):
@@ -22,7 +23,7 @@ def contest(setup):
                           VALUES('extract_competition',%s,%s,%s,%s) RETURNING *""",
                        (doc, version, str(uuid.uuid4()), Jsonb({"parser_version": COMPETITION_PARSER_VERSION, "extractor_version": settings.extractor_version}))).fetchone()
     enqueue(conn, doc, settings)
-    return Worker(conn, storage, settings), version, job
+    return Worker(conn, storage, settings, FakeLLM(competition_reply)), version, job
 
 
 def test_dependency_wait_pipeline_and_idempotent_snapshot(setup):
@@ -36,13 +37,14 @@ def test_dependency_wait_pipeline_and_idempotent_snapshot(setup):
     proposal = conn.execute("SELECT * FROM competition_extractions WHERE competition_version_id=%s", (version,)).fetchone()
     assert proposal and proposal["sources"][0]["extractionId"]
     assert proposal["sources"][0]["sha256"]
-    # Legacy regex guesses are disabled: only an unresolved review gate remains.
     assert proposal["fields"] == {}
     assert proposal["required_documents"] == []
-    assert [r["attribute"] for r in proposal["requirements"]["children"]] == ["manual_check"]
-    assert [issue["code"] for issue in proposal["issues"]] == ["automatic_extraction_disabled"]
+    assert [r["attribute"] for r in proposal["requirements"]["children"]] == ["achievement_count"]
+    assert [item["number"] for item in proposal["requirement_items"]] == ["1.1"]
+    assert [issue["code"] for issue in proposal["issues"]] == ["model_review_required"]
     conn.execute("UPDATE processing_jobs SET status='queued',finished_at=NULL,available_at=now() WHERE id=%s", (job["id"],))
     assert worker.run_once()
+    assert len(worker.llm.calls) == 1
     assert conn.execute("SELECT count(*) n FROM competition_extractions WHERE competition_version_id=%s", (version,)).fetchone()["n"] == 1
     with pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("UPDATE competition_extractions SET fields='{}' WHERE id=%s", (proposal["id"],))

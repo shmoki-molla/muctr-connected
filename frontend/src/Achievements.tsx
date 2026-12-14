@@ -24,9 +24,11 @@ function warningText(warning: Document['warnings'][number]) {
   text_normalized: 'Исправлены переносы и разрывы слов. Проверьте написание по оригиналу.',
   date_year_only: 'Найден только год публикации. День и месяц нужно уточнить по источнику.',
   front_matter_limit: 'Вводная часть статьи слишком длинная: проверьте границы извлечённых разделов.',
-  model_requires_review: 'Сведения извлечены обученной моделью. Проверьте их по исходному документу перед отправкой.',
+  model_requires_review: 'Сведения извлечены автоматически. Проверьте их по исходному документу перед отправкой.',
   model_alternatives: `Модель нашла несколько фрагментов поля «${field}». Основным выбран первый; проверьте остальные варианты в результате распознавания.`,
-  model_context_limit: 'Модель обработала первые 16 000 символов статьи. Сведения за этим пределом нужно заполнить вручную.',
+  model_context_limit: 'Обработана начальная часть документа. Сверьте сведения по всему оригиналу.',
+  unknown_document_type: 'Тип документа требует уточнения',
+  unverified_model_field: `Поле «${field}» требует заполнения по источнику`,
  };
  return texts[warning.code] || warning.code;
 }
@@ -86,7 +88,7 @@ export default function Achievements({ admin }: { admin: boolean }) {
   {loading ? <p role="status">Загрузка…</p> : !documents.length ? <div className="panel empty-state">Подтверждений пока нет</div> : documents.map(document => <article className="panel form-panel achievement-card" key={document.id}>
    <h3>{document.title || document.name}</h3><p className="muted">{document.name}{admin ? ` · ${document.owner}` : ''}</p>
    <p role="status">{document.status ? achievementStatuses[document.status] : document.outcome === 'needs_information' ? 'Нужно уточнить сведения — карточка не создана' : document.jobStatus === 'failed' ? 'Ошибка обработки' : 'Обработка документа…'}</p>
-   {document.error && <div className="alert-error">{document.error === 'PublicationModelUnavailable' ? 'Сервис модели публикаций недоступен. Запустите его на компьютере сервера и повторите разбор.' : document.error}</div>}
+   {document.error && <div className="alert-error">{document.error}</div>}
    <details><summary>Результат автоматического распознавания</summary>{Object.entries(document.fields).map(([name, field]) => <div className="achievement-field" key={name}><strong>{labels[name] || ({ publication_date: 'Дата публикации', received_date: 'Дата поступления', accepted_date: 'Дата принятия' } as Record<string, string>)[name] || name}</strong><p>{Array.isArray(field.value) ? field.value.join('; ') : field.value}</p>
     {field.model_version && <small className="muted">Извлечено моделью · требуется проверка</small>}
     {!!field.candidates?.length && <details><summary>Все варианты модели · {field.candidates.length}</summary>{field.candidates.map((candidate, index) => <blockquote key={index}><p>{candidate.value}</p>{candidate.sources.map((source, sourceIndex) => <small key={sourceIndex}>{source.locator.page ? `Страница ${source.locator.page}` : `Блок ${source.locator.block || '—'}`} </small>)}</blockquote>)}</details>}

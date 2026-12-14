@@ -42,6 +42,7 @@ services:
         psql -v ON_ERROR_STOP=1 -f /migrations/10-competition-requirements.sql
         psql -v ON_ERROR_STOP=1 -f /migrations/11-achievement-document-deletions.sql
         psql -v ON_ERROR_STOP=1 -f /migrations/12-entity-deletions.sql
+        psql -v ON_ERROR_STOP=1 -f /migrations/13-llm-extraction.sql
         if [ "$$SEED_DEV_ACCOUNTS" = "true" ]; then
           psql -v ON_ERROR_STOP=1 -f /migrations/03-dev-auth-seed.sql
         fi
@@ -123,10 +124,10 @@ services:
       PROCESSOR_JOB_TIMEOUT: ${PROCESSOR_JOB_TIMEOUT:-300}
       PROCESSOR_LEASE_SECONDS: ${PROCESSOR_LEASE_SECONDS:-600}
       PROCESSOR_RETRY_SECONDS: ${PROCESSOR_RETRY_SECONDS:-30}
-      PUBLICATION_MODEL_URL: ${PUBLICATION_MODEL_URL:-http://host.docker.internal:8091}
-      PUBLICATION_MODEL_TOKEN: ${PUBLICATION_MODEL_TOKEN:-}
-      COMPETITION_MODEL_URL: ${COMPETITION_MODEL_URL:-http://host.docker.internal:8092}
-      COMPETITION_MODEL_TOKEN: ${COMPETITION_MODEL_TOKEN:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_STREAM: ${LLM_STREAM:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully

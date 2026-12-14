@@ -38,7 +38,7 @@ def environment():
     created_bucket = False
     try:
         with connection() as conn:
-            for filename in ("init-db.sql", "02-auth.sql", "04-portfolio-upload.sql", "05-recommendations.sql", "06-achievement-imports.sql", "07-achievement-workflow.sql", "08-academic-profiles.sql", "09-competition-documents.sql", "10-competition-requirements.sql", "11-achievement-document-deletions.sql", "12-entity-deletions.sql", "09-competition-documents.sql", "10-competition-requirements.sql", "11-achievement-document-deletions.sql", "12-entity-deletions.sql", "03-dev-auth-seed.sql"):
+            for filename in ("init-db.sql", "02-auth.sql", "04-portfolio-upload.sql", "05-recommendations.sql", "06-achievement-imports.sql", "07-achievement-workflow.sql", "08-academic-profiles.sql", "09-competition-documents.sql", "10-competition-requirements.sql", "11-achievement-document-deletions.sql", "12-entity-deletions.sql", "13-llm-extraction.sql", "09-competition-documents.sql", "10-competition-requirements.sql", "11-achievement-document-deletions.sql", "12-entity-deletions.sql", "13-llm-extraction.sql", "03-dev-auth-seed.sql"):
                 conn.execute((Path("/migrations") / filename).read_text(encoding="utf-8"))
         for attempt in range(30):
             try:

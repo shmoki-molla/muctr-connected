@@ -157,15 +157,26 @@ func testCompetitionRulesAPI(t *testing.T, app *App, student, admin *http.Client
 	issues := []competitionIssue{{ID: "issue-1", Code: "unsupported_condition", Source: &source, RuleIDs: []string{"manual"}}}
 	rawIssues, _ := json.Marshal(issues)
 	rawSources, _ := json.Marshal([]extractionSource{{DocumentID: doc, ExtractionID: extraction, Role: "regulations", SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}})
-	exec(`INSERT INTO competition_extractions(id,competition_version_id,parser_version,extractor_version,fields,requirements,required_documents,issues,sources) VALUES($1,$2,$3,$4,'{}',$5,'[]',$6,$7)`, proposal, version, competitionParserVersion, "document-text-v1:rus+eng", rules, rawIssues, rawSources)
+	items := []numberedRequirement{
+		{ID: "point-course", Number: "1.1", Text: "Курс 2–4", Source: source},
+		{ID: "point-debt", Number: "1.2", Text: "Отсутствие задолженностей", Source: source},
+	}
+	rawItems, _ := json.Marshal(items)
+	exec(`INSERT INTO competition_extractions(id,competition_version_id,parser_version,extractor_version,fields,requirements,required_documents,issues,sources,requirement_items) VALUES($1,$2,$3,$4,'{}',$5,'[]',$6,$7,$8)`, proposal, version, competitionParserVersion, "document-text-v1:rus+eng", rules, rawIssues, rawSources, rawItems)
 	path := "/api/competitions/" + root
 	request(student, "GET", path, nil, 404)
 	request(student, "GET", path+"/requirements", nil, 403)
-	request(admin, "GET", path+"/requirements", nil, 200)
+	draftProposal := request(admin, "GET", path+"/requirements", nil, 200)
+	if !bytes.Contains(draftProposal, []byte("point-course")) {
+		t.Fatal("automatic points missing from review")
+	}
 	action := map[string]any{"baseVersionId": version, "action": "publish", "reason": "Сверено", "acknowledged": true}
 	request(admin, "POST", path+"/publication", action, 409)
 	request(student, "POST", path+"/publication", action, 403)
 	req := competitionReviewRequest{BaseVersionID: version, ProposalID: proposal, Data: competitionMetadata{Title: "Конкурс химии", Organizer: "Университет", ThematicDescription: "Химия"}, DeadlineLocal: "2026-12-15T18:00", DeadlineTimezone: "Europe/Moscow", EvaluationDate: "2026-12-15", Requirements: tree, RequiredDocuments: []requiredCompetitionDocument{}, MetadataSources: map[string]ruleSource{"title": source, "organizer": source, "thematicDescription": source, "deadlineAt": source, "requiredDocuments": source}, Resolutions: []issueResolution{{IssueID: "issue-1", Decision: "rule", RuleIDs: []string{"manual"}, Reason: "Сохранено для ручной проверки"}}, DocumentsReviewed: true, Acknowledged: true, Reason: "Проверены оригиналы"}
+	items[0].Text = "Допускаются студенты 2–4 курса"
+	items[0].Number = "99"
+	req.RequirementItems = items
 	bad := req
 	bad.Resolutions = nil
 	request(admin, "POST", path+"/review", bad, 400)
@@ -177,6 +188,9 @@ func testCompetitionRulesAPI(t *testing.T, app *App, student, admin *http.Client
 	request(admin, "POST", path+"/review", bad, 400)
 	wrong := source
 	wrong.Quote = "Подменённая цитата"
+	bad = req
+	bad.RequirementItems = []numberedRequirement{{ID: "wrong", Text: "Курс", Source: wrong}}
+	request(admin, "POST", path+"/review", bad, 400)
 	bad = req
 	bad.Requirements = requirementNode{ID: "bad", Attribute: "course", Operator: "eq", Value: json.RawMessage("2"), Required: &required, Source: &wrong}
 	request(admin, "POST", path+"/review", bad, 400)
@@ -199,6 +213,16 @@ func testCompetitionRulesAPI(t *testing.T, app *App, student, admin *http.Client
 	visible := request(student, "GET", path, nil, 200)
 	if !bytes.Contains(visible, []byte("manual_check")) {
 		t.Fatal("unknown requirement lost")
+	}
+	var published struct {
+		Version competitionVersion `json:"version"`
+	}
+	if err := json.Unmarshal(visible, &published); err != nil {
+		t.Fatal(err)
+	}
+	points := published.Version.RequirementItems
+	if len(points) != 2 || points[0].Number != "1.1" || points[1].Number != "1.2" || points[0].Text != items[0].Text || points[0].Source.ExtractionID != extraction {
+		t.Fatalf("numbered points not preserved in the published edition: %+v", points)
 	}
 	request(admin, "POST", path+"/publication", action, 409)
 	request(student, "GET", path+"/documents/"+doc+"/text?version="+saved.VersionID+"&extraction="+extraction, nil, 200)

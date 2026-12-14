@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const achievementParserVersion = "achievement-nlp-v3"
+const achievementParserVersion = "achievement-llm-v1"
 
 // Reuse immutable text. A new parser proposal never overwrites a student's card.
 func (a *App) reparseAchievementDocument(w http.ResponseWriter, r *http.Request) {

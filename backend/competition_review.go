@@ -14,8 +14,8 @@ import (
 
 func loadCompetitionProposal(ctx context.Context, tx pgx.Tx, id string) (competitionProposal, error) {
 	var p competitionProposal
-	var fields, tree, documents, issues, sources []byte
-	err := tx.QueryRow(ctx, `SELECT id::text,competition_version_id::text,parser_version,fields,requirements,required_documents,issues,sources FROM competition_extractions WHERE id=$1`, id).Scan(&p.ID, &p.VersionID, &p.ParserVersion, &fields, &tree, &documents, &issues, &sources)
+	var fields, tree, items, documents, issues, sources []byte
+	err := tx.QueryRow(ctx, `SELECT id::text,competition_version_id::text,parser_version,fields,requirements,requirement_items,required_documents,issues,sources FROM competition_extractions WHERE id=$1`, id).Scan(&p.ID, &p.VersionID, &p.ParserVersion, &fields, &tree, &items, &documents, &issues, &sources)
 	if err != nil {
 		return p, err
 	}
@@ -23,7 +23,7 @@ func loadCompetitionProposal(ctx context.Context, tx pgx.Tx, id string) (competi
 	for _, item := range []struct {
 		raw    []byte
 		target any
-	}{{tree, &p.Requirements}, {documents, &p.RequiredDocuments}, {issues, &p.Issues}, {sources, &p.Sources}} {
+	}{{tree, &p.Requirements}, {items, &p.RequirementItems}, {documents, &p.RequiredDocuments}, {issues, &p.Issues}, {sources, &p.Sources}} {
 		if err = json.Unmarshal(item.raw, item.target); err != nil {
 			return p, err
 		}
@@ -184,6 +184,7 @@ type competitionReviewRequest struct {
 	EvaluationDate        string                        `json:"evaluationDate"`
 	BibliometricAdvantage bool                          `json:"bibliometricAdvantage"`
 	Requirements          requirementNode               `json:"requirements"`
+	RequirementItems      []numberedRequirement         `json:"requirementItems"`
 	RequiredDocuments     []requiredCompetitionDocument `json:"requiredDocuments"`
 	MetadataSources       map[string]ruleSource         `json:"metadataSources"`
 	Resolutions           []issueResolution             `json:"resolutions"`
@@ -258,7 +259,7 @@ func validateCompetitionResolutions(issues []competitionIssue, resolutions []iss
 
 func (a *App) reviewCompetitionRules(w http.ResponseWriter, r *http.Request) {
 	var req competitionReviewRequest
-	if !decodeJSONLimit(w, r, &req, 256<<10) {
+	if !decodeJSONLimit(w, r, &req, 2<<20) {
 		return
 	}
 	if err := validateCompetitionMetadata(&req.Data); err != nil {
@@ -349,6 +350,13 @@ func (a *App) reviewCompetitionRules(w http.ResponseWriter, r *http.Request) {
 		workflowFail(w, err)
 		return
 	}
+	if req.RequirementItems == nil {
+		req.RequirementItems = proposal.RequirementItems
+	}
+	if err = validateNumberedRequirements(req.RequirementItems, proofs); err != nil {
+		workflowFail(w, err)
+		return
+	}
 	nodes, err := validateRequirementTree(&req.Requirements, proofs)
 	if err != nil {
 		workflowFail(w, err)
@@ -419,14 +427,18 @@ func (a *App) reviewCompetitionRules(w http.ResponseWriter, r *http.Request) {
 	}
 	versionID := uuid.NewString()
 	rules, _ := json.Marshal(req.Requirements)
+	items, _ := json.Marshal(req.RequirementItems)
 	documents, _ := json.Marshal(req.RequiredDocuments)
 	metadataSources, _ := json.Marshal(req.MetadataSources)
 	resolutions, _ := json.Marshal(req.Resolutions)
 	if req.RequiredDocuments == nil {
 		documents = []byte("[]")
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO competition_versions(id,competition_id,version,title,organizer,source_description,thematic_description,deadline_at,deadline_timezone,opens_at,evaluation_date,bibliometric_advantage,requirements,required_documents,unresolved_conditions,created_by,change_reason)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'[]',$15,$16)`, versionID, s.ID, s.Version.Version+1, req.Data.Title, req.Data.Organizer, nullString(req.Data.SourceDescription), req.Data.ThematicDescription, deadline, req.DeadlineTimezone, opens, req.EvaluationDate, req.BibliometricAdvantage, rules, documents, u.ID, req.Reason)
+	if req.RequirementItems == nil {
+		items = []byte("[]")
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO competition_versions(id,competition_id,version,title,organizer,source_description,thematic_description,deadline_at,deadline_timezone,opens_at,evaluation_date,bibliometric_advantage,requirements,required_documents,unresolved_conditions,created_by,change_reason,requirement_items)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'[]',$15,$16,$17)`, versionID, s.ID, s.Version.Version+1, req.Data.Title, req.Data.Organizer, nullString(req.Data.SourceDescription), req.Data.ThematicDescription, deadline, req.DeadlineTimezone, opens, req.EvaluationDate, req.BibliometricAdvantage, rules, documents, u.ID, req.Reason, items)
 	if err == nil {
 		_, err = tx.Exec(ctx, `INSERT INTO competition_documents(competition_version_id,document_id,role) SELECT $1,document_id,role FROM competition_documents WHERE competition_version_id=$2`, versionID, s.Version.ID)
 	}
@@ -519,6 +531,10 @@ func (a *App) publishCompetitionRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err = validateRequirementTree(&rules, proofs); err != nil {
+			workflowFail(w, err)
+			return
+		}
+		if err = validateNumberedRequirements(s.Version.RequirementItems, proofs); err != nil {
 			workflowFail(w, err)
 			return
 		}

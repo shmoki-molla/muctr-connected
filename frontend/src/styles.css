@@ -13,3 +13,5 @@
 .rule-group { border-left: 3px solid #5682ac; }
 .rule-source blockquote, .rule-leaf blockquote { margin: 8px 0; padding: 8px; background: #f2f5f8; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
 .competition-section form + form { margin-top: 24px; }
+.competition-points { list-style: none; padding-inline-start: 0; }
+.competition-points li { margin-block: 8px; overflow-wrap: anywhere; }

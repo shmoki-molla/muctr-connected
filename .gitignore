@@ -14,22 +14,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
-# Local runtimes and scratch files
-/.tools/
+# Local scratch files
 /tmp/
-# Model files: keep only the placement hint
-/models/*
-!/models/put_model_here.txt
-*.gguf
-*.safetensors
-*.pt
-*.pth
-*.ckpt
-*.onnx
-*.bin
-# Datasets: keep only the placement hint
-/datasets/*
-!/datasets/put_dataset_here.txt
-/dataset/
-# Generated experiment results, extracted texts and reports
-/processor/experiments/results/

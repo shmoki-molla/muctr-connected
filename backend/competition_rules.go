@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	_ "time/tzdata"
 	"unicode/utf8"
@@ -12,7 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const competitionParserVersion = "competition-criteria-v3"
+const competitionParserVersion = "competition-llm-v1"
+
+var competitionSourceNumber = regexp.MustCompile("^([0-9]{1,4}\\.){0,7}[0-9]{1,4}$")
 
 type ruleSource struct {
 	DocumentID    string          `json:"documentId"`
@@ -51,6 +55,13 @@ type requiredCompetitionDocument struct {
 	Required bool       `json:"required"`
 	Source   ruleSource `json:"source"`
 }
+type numberedRequirement struct {
+	ID           string     `json:"id"`
+	Number       string     `json:"number"`
+	SourceNumber string     `json:"sourceNumber,omitempty"`
+	Text         string     `json:"text"`
+	Source       ruleSource `json:"source"`
+}
 type extractionSource struct {
 	DocumentID   string `json:"documentId"`
 	ExtractionID string `json:"extractionId"`
@@ -70,6 +81,7 @@ type competitionProposal struct {
 	ParserVersion     string                        `json:"parserVersion"`
 	Fields            json.RawMessage               `json:"fields"`
 	Requirements      requirementNode               `json:"requirements"`
+	RequirementItems  []numberedRequirement         `json:"requirementItems"`
 	RequiredDocuments []requiredCompetitionDocument `json:"requiredDocuments"`
 	Issues            []competitionIssue            `json:"issues"`
 	Sources           []extractionSource            `json:"sources"`
@@ -178,6 +190,33 @@ func (v *sourceValidator) validate(source *ruleSource) error {
 		return workflowError{400, "Цитата не совпадает с распознанным текстом. Для сверки с оригиналом выберите ручное уточнение."}
 	}
 	source.Locator = fragments[source.FragmentIndex].Locator
+	return nil
+}
+
+func validateNumberedRequirements(items []numberedRequirement, proofs *sourceValidator) error {
+	if len(items) > 100 {
+		return workflowError{400, "Допустимо не более 100 пунктов требований"}
+	}
+	seen := map[string]bool{}
+	for i := range items {
+		item := &items[i]
+		item.Text = strings.TrimSpace(item.Text)
+		item.SourceNumber = strings.TrimSpace(item.SourceNumber)
+		if item.ID == "" || len(item.ID) > 80 || strings.ContainsRune(item.ID, 0) || seen[item.ID] {
+			return workflowError{400, "У пунктов требований должны быть уникальные идентификаторы"}
+		}
+		if item.Text == "" || utf8.RuneCountInString(item.Text) > 1200 || strings.ContainsRune(item.Text, 0) {
+			return workflowError{400, "Укажите текст пункта до 1200 символов"}
+		}
+		if item.SourceNumber != "" && !competitionSourceNumber.MatchString(item.SourceNumber) {
+			return workflowError{400, "Укажите номер пункта источника в формате 1.2"}
+		}
+		if err := proofs.validate(&item.Source); err != nil {
+			return err
+		}
+		item.Number = fmt.Sprintf("1.%d", i+1)
+		seen[item.ID] = true
+	}
 	return nil
 }
 

@@ -15,6 +15,7 @@ PostgreSQL хранит метаданные и версии, MinIO — исхо
 - 09-competition-documents.sql: документы и редакции конкурсов.
 - 10-competition-requirements.sql: предложения критериев и проверенные редакции.
 - 11-achievement-document-deletions.sql и 12-entity-deletions.sql: удаление загрузок, конкурсов и подтверждённых достижений с сохранением истории.
+- 13-llm-extraction.sql: нумерованные пункты требований в результатах разбора и версиях конкурсов, перенос незавершённых заданий на разбор через LLM.
 
 Сервис migrate автоматически применяет миграции к существующей базе. Изменение POSTGRES_PASSWORD в .env не меняет пароль уже созданного пользователя PostgreSQL.
 
@@ -28,7 +29,7 @@ PostgreSQL хранит метаданные и версии, MinIO — исхо
 | achievement_imports | Предложения распознавания |
 | academic_profile_versions, academic_profile_evidence | Учебные сведения, периоды и документы |
 | competitions, competition_versions, competition_documents | Конкурсы, редакции и файлы |
-| competition_extractions, competition_rule_reviews | Предложения моделей и проверка требований |
+| competition_extractions, competition_rule_reviews | Предложения LLM и проверка требований |
 | processing_jobs, recommendation_audit_events | Очередь и история действий |
 | recommendation_runs, recommendation_results | Подготовленная схема будущего отбора; расчёт пока не реализован |
 

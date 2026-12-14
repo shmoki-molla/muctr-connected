@@ -16,12 +16,11 @@ from minio import Minio
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .achievements import PARSER_VERSION, LEGACY_PARSER_VERSION, ADAPTIVE_PARSER_VERSION, parse_achievement, parse_adaptive
-from .achievements_v1 import parse_achievement as parse_achievement_v1
+from .achievements import PARSER_VERSION, parse_achievement
 from .achievement_imports import save_import
-from .competition_manual import COMPETITION_PARSER_VERSION, LEGACY_COMPETITION_PARSER_VERSION, LEGACY_MANUAL_PARSER_VERSION
+from .competition_analysis import COMPETITION_PARSER_VERSION
 from .competition_processing import process_competition
-from .competition_client import CompetitionModelUnavailable
+from .llm import LLMClient, LLMError
 
 MAX_BYTES = 25 * 1024 * 1024
 LOG = logging.getLogger(__name__)
@@ -91,10 +90,11 @@ def enqueue(conn, document_id, settings, hint="auto"):
 
 
 class Worker:
-    def __init__(self, conn, storage, settings=None):
+    def __init__(self, conn, storage, settings=None, llm=None):
         self.conn = conn
         self.storage = storage
         self.settings = settings or Settings()
+        self.llm = llm if llm is not None else LLMClient.from_env()
 
     def recover_expired(self):
         # Recover only this handler/version. Other kinds await their own processors.
@@ -102,15 +102,16 @@ class Worker:
             """WITH expired AS (
                  SELECT id FROM processing_jobs WHERE status='running'
                    AND ((kind='extract_document' AND payload->>'extractor_version'=%s)
-                     OR (kind='extract_achievement' AND payload->>'parser_version' IN (%s,%s,%s))
-                     OR (kind='extract_competition' AND payload->>'parser_version' IN (%s,%s,%s,%s,%s) AND payload->>'extractor_version'=%s))
+                     OR (kind='extract_achievement' AND payload->>'parser_version'=%s)
+                     OR (kind='extract_competition' AND payload->>'parser_version'=%s AND payload->>'extractor_version'=%s))
                    AND locked_at < now() - %s * interval '1 second' FOR UPDATE SKIP LOCKED
                ) UPDATE processing_jobs j SET
                  status=CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
                  finished_at=CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,
                  locked_at=NULL,locked_by=NULL,available_at=now(),last_error='Worker lease expired'
                FROM expired e WHERE j.id=e.id""",
-            (self.settings.extractor_version, PARSER_VERSION, LEGACY_PARSER_VERSION, ADAPTIVE_PARSER_VERSION, COMPETITION_PARSER_VERSION,LEGACY_COMPETITION_PARSER_VERSION,LEGACY_MANUAL_PARSER_VERSION,"competition-ensemble-v1","competition-criteria-v2",self.settings.extractor_version,self.settings.lease_seconds),
+            (self.settings.extractor_version, PARSER_VERSION, COMPETITION_PARSER_VERSION,
+             self.settings.extractor_version, self.settings.lease_seconds),
         ).rowcount
 
     def claim(self):
@@ -119,14 +120,15 @@ class Worker:
             """WITH next_job AS (
                  SELECT id FROM processing_jobs WHERE status='queued'
                    AND ((kind='extract_document' AND payload->>'extractor_version'=%s)
-                     OR (kind='extract_achievement' AND payload->>'parser_version' IN (%s,%s,%s))
-                     OR (kind='extract_competition' AND payload->>'parser_version' IN (%s,%s,%s,%s,%s) AND payload->>'extractor_version'=%s))
+                     OR (kind='extract_achievement' AND payload->>'parser_version'=%s)
+                     OR (kind='extract_competition' AND payload->>'parser_version'=%s AND payload->>'extractor_version'=%s))
                    AND attempts < max_attempts AND available_at <= now()
                  ORDER BY available_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1
                ) UPDATE processing_jobs j SET status='running',attempts=attempts+1,
                  locked_at=now(),locked_by=%s,last_error=NULL
                FROM next_job n WHERE j.id=n.id RETURNING j.*""",
-            (self.settings.extractor_version, PARSER_VERSION, LEGACY_PARSER_VERSION, ADAPTIVE_PARSER_VERSION, COMPETITION_PARSER_VERSION,LEGACY_COMPETITION_PARSER_VERSION,LEGACY_MANUAL_PARSER_VERSION,"competition-ensemble-v1","competition-criteria-v2",self.settings.extractor_version,token),
+            (self.settings.extractor_version, PARSER_VERSION, COMPETITION_PARSER_VERSION,
+             self.settings.extractor_version, token),
         ).fetchone()
 
     def fail(self, job, error, permanent=False):
@@ -137,6 +139,13 @@ class Worker:
                  available_at=now() + %s * interval '1 second',locked_at=NULL,locked_by=NULL,last_error=%s
                WHERE id=%s AND status='running' AND locked_by=%s""",
             (permanent, permanent, self.settings.retry_seconds * job["attempts"], str(error)[:1000], job["id"], job["locked_by"]),
+        )
+
+    def succeed(self, job):
+        self.conn.execute(
+            """UPDATE processing_jobs SET status='succeeded',finished_at=now(),locked_at=NULL,locked_by=NULL
+               WHERE id=%s AND status='running' AND locked_by=%s""",
+            (job["id"], job["locked_by"]),
         )
 
     def download(self, document, destination):
@@ -200,13 +209,16 @@ class Worker:
                      Jsonb({"parser_version": PARSER_VERSION, "extraction_id": str(extraction["id"]),
                             "achievement_hint": job["payload"].get("achievement_hint", "auto")})),
                 )
-            self.conn.execute(
-                "UPDATE processing_jobs SET status='succeeded',finished_at=now(),locked_at=NULL,locked_by=NULL WHERE id=%s", (job["id"],)
-            )
+            self.succeed(job)
         return True
 
     def process(self, job):
         try:
+            if job["kind"] in ("extract_achievement", "extract_competition") and not self.conn.execute(
+                "SELECT id FROM processing_jobs WHERE id=%s AND status='running' AND locked_by=%s",
+                (job["id"], job["locked_by"]),
+            ).fetchone():
+                return
             if job["kind"] == "extract_competition":
                 process_competition(self, job)
                 return
@@ -232,8 +244,8 @@ class Worker:
                     self.fail(job, envelope["error"], envelope.get("permanent", False))
                     return
                 self.finish(job, document, envelope["result"], digest)
-        except CompetitionModelUnavailable as exc:
-            self.fail(job, str(exc))
+        except LLMError as exc:
+            self.fail(job, exc, permanent=not exc.retryable)
         except ValueError as exc:
             self.fail(job, exc, permanent=True)
         except Exception as exc:
@@ -242,15 +254,22 @@ class Worker:
             self.fail(job, type(exc).__name__)
 
     def process_achievement(self, job):
+        existing = self.conn.execute(
+            "SELECT id FROM achievement_imports WHERE document_id=%s AND parser_version=%s",
+            (job["document_id"], PARSER_VERSION),
+        ).fetchone()
+        if existing:
+            self.succeed(job)
+            return
         extraction = self.conn.execute(
-            "SELECT * FROM document_extractions WHERE id=%s AND document_id=%s",
+            """SELECT e.* FROM document_extractions e JOIN recommendation_documents d ON d.id=e.document_id
+               WHERE e.id=%s AND e.document_id=%s AND d.storage_status='ready' AND d.purpose='achievement'""",
             (job["payload"].get("extraction_id"), job["document_id"]),
         ).fetchone()
         if not extraction:
             raise ValueError("Source extraction is missing")
-        version = job["payload"].get("parser_version")
-        parser = {LEGACY_PARSER_VERSION: parse_achievement_v1, ADAPTIVE_PARSER_VERSION: parse_adaptive}.get(version, parse_achievement)
-        parsed = parser(extraction["fragments"], job["payload"].get("achievement_hint", "auto"))
+        parsed = parse_achievement(extraction["fragments"], job["payload"].get("achievement_hint", "auto"),
+                                   self.llm, self.settings.job_timeout)
         # Existing imported results remain unchanged; claims and document lock serialize retries.
         with self.conn.transaction():
             self.conn.execute("SELECT pg_advisory_xact_lock(746633)")
@@ -262,9 +281,7 @@ class Worker:
                 raise ValueError("Document is not a ready student achievement")
             parsed["warnings"] = extraction["warnings"] + parsed["warnings"]
             save_import(self.conn, document, extraction, parsed)
-            self.conn.execute(
-                "UPDATE processing_jobs SET status='succeeded',finished_at=now(),locked_at=NULL,locked_by=NULL WHERE id=%s", (job["id"],)
-            )
+            self.succeed(job)
 
     def run_once(self):
         self.recover_expired()

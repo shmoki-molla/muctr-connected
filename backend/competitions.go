@@ -25,21 +25,22 @@ type competitionMetadata struct {
 	ThematicDescription string `json:"thematicDescription"`
 }
 type competitionVersion struct {
-	OpensAt               *time.Time          `json:"opensAt"`
-	EvaluationDate        *string             `json:"evaluationDate"`
-	BibliometricAdvantage bool                `json:"bibliometricAdvantage"`
-	ID                    string              `json:"id"`
-	CompetitionID         string              `json:"competitionId"`
-	Version               int                 `json:"version"`
-	Status                string              `json:"status"`
-	Reason                string              `json:"reason"`
-	CreatedAt             time.Time           `json:"createdAt"`
-	Data                  competitionMetadata `json:"data"`
-	DeadlineAt            *time.Time          `json:"deadlineAt"`
-	DeadlineTimezone      string              `json:"deadlineTimezone"`
-	Requirements          json.RawMessage     `json:"requirements"`
-	RequiredDocuments     json.RawMessage     `json:"requiredDocuments"`
-	UnresolvedConditions  json.RawMessage     `json:"unresolvedConditions"`
+	OpensAt               *time.Time            `json:"opensAt"`
+	EvaluationDate        *string               `json:"evaluationDate"`
+	BibliometricAdvantage bool                  `json:"bibliometricAdvantage"`
+	ID                    string                `json:"id"`
+	CompetitionID         string                `json:"competitionId"`
+	Version               int                   `json:"version"`
+	Status                string                `json:"status"`
+	Reason                string                `json:"reason"`
+	CreatedAt             time.Time             `json:"createdAt"`
+	Data                  competitionMetadata   `json:"data"`
+	DeadlineAt            *time.Time            `json:"deadlineAt"`
+	DeadlineTimezone      string                `json:"deadlineTimezone"`
+	Requirements          json.RawMessage       `json:"requirements"`
+	RequirementItems      []numberedRequirement `json:"requirementItems"`
+	RequiredDocuments     json.RawMessage       `json:"requiredDocuments"`
+	UnresolvedConditions  json.RawMessage       `json:"unresolvedConditions"`
 }
 type competitionState struct {
 	ID          string
@@ -61,7 +62,7 @@ type competitionFile struct {
 
 const competitionVersionJSON = `jsonb_build_object('id',v.id,'competitionId',v.competition_id,'version',v.version,'status',v.status,'reason',v.change_reason,'createdAt',v.created_at,
  'data',jsonb_build_object('title',v.title,'organizer',COALESCE(v.organizer,''),'sourceDescription',COALESCE(v.source_description,''),'thematicDescription',COALESCE(v.thematic_description,'')),
- 'opensAt',v.opens_at,'evaluationDate',v.evaluation_date,'bibliometricAdvantage',v.bibliometric_advantage,'deadlineAt',v.deadline_at,'deadlineTimezone',COALESCE(v.deadline_timezone,''),'requirements',v.requirements,'requiredDocuments',v.required_documents,'unresolvedConditions',v.unresolved_conditions)`
+ 'opensAt',v.opens_at,'evaluationDate',v.evaluation_date,'bibliometricAdvantage',v.bibliometric_advantage,'deadlineAt',v.deadline_at,'deadlineTimezone',COALESCE(v.deadline_timezone,''),'requirements',v.requirements,'requirementItems',v.requirement_items,'requiredDocuments',v.required_documents,'unresolvedConditions',v.unresolved_conditions)`
 
 func validateCompetitionMetadata(d *competitionMetadata) error {
 	for _, field := range []struct {
